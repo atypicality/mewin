@@ -1,0 +1,154 @@
+// Four-player, 36-bonus-tile table. See README for the source and house choices.
+const Fuzhou = (() => {
+  const rules = Object.freeze({
+    base: 3, jinPoint: 1, moneyPoint: 1, matchingSetBonus: 2, openKong: 1,
+    concealedKong: 2, dealerRepeat: 2, payers: 3, confidence: 0.70, flowerTarget: 20,
+    multipliers: Object.freeze({
+      'Discard win': 1, 'Self-draw': 2, 'Three Jin': 3, 'Golden Sparrow': 4,
+      'Robbing the Gold': 5, 'Twenty flowers': 3 // House default, same award as Three Jin.
+    })
+  });
+  const codes = (suit, n) => Array.from({length: n}, (_, i) => (i + 1) + suit);
+  const suits = [...codes('m', 9), ...codes('p', 9), ...codes('s', 9)];
+  const money = [...codes('z', 7), ...codes('F', 4), ...codes('S', 4)];
+  const tiles = [...suits, ...money];
+  // Anchor each group at the lowest remaining natural tile. A Jin can also fill
+  // a rank BELOW that anchor (for example Jin–8–9).
+  function melds(counts, wild) {
+    const i = counts.findIndex(n => n > 0);
+    if (i < 0) return wild % 3 === 0;
+    function tryGroup(indices) {
+      const rest = counts.slice();
+      let left = wild;
+      for (const rank of indices) {
+        if (rest[rank]) rest[rank]--;
+        else if (--left < 0) return false;
+      }
+      return melds(rest, left);
+    }
+    if (tryGroup([i, i, i])) return true;
+    const offset = i % 9;
+    for (let start = Math.max(0, offset - 2); start <= Math.min(offset, 6); start++) {
+      const first = i - offset + start;
+      if (tryGroup([first, first + 1, first + 2])) return true;
+    }
+    return false;
+  }
+
+  function shape(counts, wild) {
+    if (wild >= 2 && melds(counts, wild - 2)) return 'Golden Sparrow';
+    for (let i = 0; i < counts.length; i++) {
+      if (!counts[i]) continue;
+      const natural = Math.min(2, counts[i]);
+      if (2 - natural > wild) continue;
+      const rest = counts.slice();
+      rest[i] -= natural;
+      if (melds(rest, wild - (2 - natural))) return 'ordinary';
+    }
+    return null;
+  }
+
+  /** Evaluate recognized tile codes including tabled sets, bonus tiles and the last tile.
+   * options.jin is a suited code. source is draw, discard, or opening (claimed Jin included).
+   * groups is an array of space-separated tile codes, prefixed by * for a concealed kong.
+   * threeJin/twentyFlowers attest to instant wins even with an incomplete photo.
+   * allShown confirms a complete inventory for pricing a manually declared instant win.
+   * repeats is the number of dealer continuations. Returns {status, message, type?, score?}.
+   */
+  function evaluate(hand, {jin, source, groups = [], threeJin = false, twentyFlowers = false,
+                            repeats = 0, allShown = false} = {}) {
+    const pending = message => ({status: 'Insufficient Tiles', message});
+    const showAll = 'Show all of your tiles, including exposed sets, money tiles and the last tile.';
+    if (hand.some(t => !tiles.includes(t))) {
+      const message = 'Confirm the flagged tile identities. ' + showAll;
+      if (twentyFlowers || threeJin)
+        return {status: 'Win', type: twentyFlowers ? 'Twenty flowers' : 'Three Jin', message};
+      return pending(message);
+    }
+    const inventory = new Map();
+    for (const tile of hand) {
+      const n = (inventory.get(tile) || 0) + 1;
+      if (n > (/[FS]$/.test(tile) ? 1 : 4)) return pending('Check the repeated copies of ' + tile + '. ' + showAll);
+      inventory.set(tile, n);
+    }
+    if (!Number.isSafeInteger(repeats) || repeats < 0 || repeats > 999)
+      return pending('Enter a dealer repeat count from 0 to 999.');
+    const bonus = money.reduce((n, t) => n + (inventory.get(t) || 0), 0);
+    const jins = inventory.get(jin) || 0;
+    const instant = twentyFlowers || bonus >= rules.flowerTarget ? 'Twenty flowers'
+      : threeJin || (jins === 3 && source !== 'opening') ? 'Three Jin' : null;
+    // The photo usually omits the indicator. Check every legal Jin identity so
+    // a natural win or an impossible hand gets a verdict without any input.
+    if (!jin && !instant) {
+      const outcomes = suits.map(tile => ({
+        tile, answer: evaluate(hand, {jin: tile, source, groups, repeats})
+      }));
+      const wins = outcomes.filter(({answer}) => answer.status === 'Win');
+      const losses = outcomes.filter(({answer}) => answer.status === 'Not Win');
+      const declaredKongs = groups.filter(g => g.replace(/^\*/, '').trim().split(/\s+/).length === 4).length;
+      const short = hand.length - bonus - declaredKongs < 17;
+      if (wins.length && !losses.length && !short)
+        return {status: 'Win', message: 'Select Jin and the last-tile source for the scoring breakdown.'};
+      if (wins.length) {
+        const candidates = wins.map(({tile}) => tile).join(', ');
+        return {status: short ? 'Insufficient Tiles' : 'Depends on Jin',
+          message: (short ? showAll + ' ' : '') + 'Winning Jin choices: ' + candidates + '. Select the actual Jin.'};
+      }
+      if (losses.length) return losses[0].answer;
+      // Prefer a missing-tiles or declared-set diagnostic from a legal indicator.
+      const absent = outcomes.find(({tile}) => !inventory.has(tile));
+      return (absent || outcomes[0]).answer;
+    }
+    if (jin && !suits.includes(jin)) return pending('Select a suited Jin tile.');
+    if (jins > 3 && source !== 'opening') return pending('Exclude the revealed Jin indicator from the photo.');
+    const rest = new Map(inventory);
+    let kongPoints = 0, kongs = 0;
+    if (groups.length > 5) return pending('Enter at most five declared sets.');
+    for (const group of groups) {
+      const concealed = group.startsWith('*');
+      const set = (concealed ? group.slice(1) : group).trim().split(/\s+/).sort();
+      const same = set.every(t => t === set[0]);
+      const kong = set.length === 4 && same;
+      const run = set.length === 3 && set.every((t, i) =>
+        t[1] === set[0][1] && Number(t[0]) === Number(set[0][0]) + i);
+      if ((!kong && (concealed || set.length !== 3 || !(same || run))) ||
+          set.some(t => !suits.includes(t) || t === jin))
+        return pending('Check each declared chow, pung or kong. Declared sets must use natural suited tiles.');
+      for (const t of set) {
+        if (!rest.get(t)) return pending('A declared set is missing tiles from the photo. ' + showAll);
+        rest.set(t, rest.get(t) - 1);
+      }
+      if (kong) { kongs++; kongPoints += concealed ? rules.concealedKong : rules.openKong; }
+    }
+    const count = hand.length - bonus - kongs;
+    if (count > 17) return pending('Check for extra tiles or enter your declared kongs. ' + showAll);
+    let type = instant;
+    if (!type || source === 'opening') {
+      if (!type && count !== 17) {
+        const missing = 17 - count;
+        return pending(`An ordinary Fuzhou win needs ${missing} more suited tile${missing === 1 ? '' : 's'}. ` + showAll);
+      }
+      if (source === 'opening' && (!jins || groups.length))
+        return pending('For an opening claim, include the revealed Jin and show the hand before any melds.');
+      const complete = count === 17 && shape(suits.map(t => t === jin ? 0 : rest.get(t) || 0), jins);
+      if (complete && source === 'opening') type = 'Robbing the Gold';
+      if (!type && !complete) return {status: 'Not Win', message: 'The tiles cannot form five sets and a pair.'};
+      if (!type && !['draw', 'discard'].includes(source))
+        return {status: 'Win', message: 'Complete hand. Select where the last tile came from to calculate the payout.'};
+      if (!type) type = complete === 'Golden Sparrow' ? complete : source === 'draw' ? 'Self-draw' : 'Discard win';
+    }
+    if (instant && (!suits.includes(jin) || (!allShown && count < 17) ||
+        (threeJin && jins < 3) || (twentyFlowers && bonus < rules.flowerTarget)))
+      return {status: 'Win', type, message: 'Instant win. ' + showAll + ' Confirm the full scoring inventory to price this win.'};
+    const matchingSets = money.filter(t => t.endsWith('z') && inventory.get(t) === 4).length
+      + ['F', 'S'].filter(s => codes(s, 4).every(t => inventory.has(t))).length;
+    const score = {base: rules.base, money: bonus, moneyPoints: bonus * rules.moneyPoint,
+      jin: jins * rules.jinPoint, sets: matchingSets * rules.matchingSetBonus, kongs: kongPoints,
+      dealer: repeats * rules.dealerRepeat, multiplier: rules.multipliers[type]};
+    score.perPlayer = (score.base + score.moneyPoints + score.jin + score.sets + score.kongs + score.dealer) * score.multiplier;
+    score.total = score.perPlayer * rules.payers;
+    return {status: 'Win', type, score, message: ''};
+  }
+  return {rules, suits, tiles, money, evaluate};
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = Fuzhou;
