@@ -54,7 +54,12 @@ def analyze(model, data, confidence):
     result.detections.sort(key=lambda item: (item['xyxy'][1], item['xyxy'][0]))
     annotated = io.BytesIO()
     result.annotated().save(annotated, format='JPEG', quality=90)
-    return {'model': 'AR-Mahjong YOLOv8n', 'model_id': 'yolo', 'analysis_type': 'detection',
+    from screenshot_hand import read_screenshot
+    printed_hand = read_screenshot(normalized)
+    if printed_hand and printed_hand['layout'] == 'row' and len(printed_hand['tiles']) < len(result.detections):
+        # A few printed labels may describe just one row of a multi-row photo.
+        printed_hand = None
+    return {'printed_hand': printed_hand, 'model': 'AR-Mahjong YOLOv8n', 'model_id': 'yolo', 'analysis_type': 'detection',
             'detections': result.detections, 'confidence_threshold': confidence,
             'width': normalized.width, 'height': normalized.height,
             'original_width': original_size[0], 'original_height': original_size[1],
@@ -101,6 +106,7 @@ class Handler(BaseHTTPRequestHandler):
             from gemini_assistant import status
             return self.respond(200, status())
         files = {'/': ('index.html', 'text/html; charset=utf-8'),
+                 '/fuzhou.js': ('fuzhou.js', 'text/javascript; charset=utf-8'),
                  '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
                  '/style.css': ('style.css', 'text/css; charset=utf-8')}
         route = urlsplit(self.path).path

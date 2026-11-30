@@ -19,7 +19,7 @@ Start the local upload interface:
 ```
 
 Open http://127.0.0.1:8000 in your browser. Drop a JPEG, PNG, WebP, HEIF, or HEIC image,
-choose a confidence threshold, and click **Identify tiles**. Switch between
+and the app automatically identifies tiles and checks the hand. Use **Analyze again** after changing the confidence threshold. Switch between
 the original and annotated image, review tile names and confidence scores, and
 download the annotated JPEG or JSON report. Images are processed in memory on
 your computer and are not saved by the web app. Maximum upload: 50 MB / 80 million
@@ -33,6 +33,20 @@ circle-only.
 
 Use `--port 8001` if port 8000 is occupied. Press Ctrl+C in the terminal to stop.
 The server binds only to your computer's loopback address.
+
+### Calculator screenshots
+
+The default detector also reads printed tile codes with local OCR. Install the packages in `requirements.txt` when upgrading. For screenshots with a rack and a labeled set diagram, the reader compares the number of copies of each tile across both views and checks that the cells fit that inventory. A clipped row can still be evaluated when the other view supplies the missing evidence. A partial or conflicting diagram opens **Review or correct the hand**. This editor is also available for ordinary photos with missed or duplicated detections.
+
+### Fuzhou hand evaluation
+
+Uploading a photo immediately checks the hand across legal Jin choices. When only certain choices win, the panel lists them. Select the actual Jin and the source of the final tile for scoring. Include every exposed set and bonus tile. Enter declared sets to lock their tiles together. Select the opening claim only when the photo includes the claimed indicator. YOLO contributes one label per detection. CLIP contributes one tile for the entire photo. Unknown labels and scores below 70% require manual identification.
+
+- An ordinary Hu needs five same-suit runs or triplets and a pair. A declared kong occupies one set and adds one physical tile to the usual 17. A Jin can fill a missing rank or complete a pair. Winds, dragons, flowers and seasons all go into the money tray. [Fuzhou rules](https://casualchinesemahjong.com/rules/fuzhou)
+- Each of three opponents pays the subtotal multiplied by the win type. Start with 3, add 1 per Jin and money tile, 1 per open kong, 2 per concealed kong and 2 per dealer repeat. Four identical honors, all four flowers, or all four seasons add 2 more per complete set. This profile applies the dealer-repeat adjustment equally to each payer.
+- Discard pays ×1, self-draw ×2, three Jin ×3, two Jin used as the pair (Golden Sparrow) ×4, and an opening claim of the revealed Jin ×5. The dealer’s initial complete draw and replacement draws use self-draw scoring. Three Jin end the hand immediately. [Fuzhou terminology and opening claims](https://resource.zingzeu.org/kb/word-lists/mahjong)
+- **House assumption to confirm:** collecting at least 20 money tiles also wins instantly. Its default multiplier is ×3, the same as three Jin. Simultaneous instant wins pay once. An instant win may be reported from a partial photo. Pricing requires the scoring tiles and kong information. The panel assumes the scoring inventory is visible for an otherwise complete hand.
+- Scoring values and the recognition threshold are in `web/fuzhou.js`. Run `node --test tests/test_fuzhou.cjs tests/test_web_ui.cjs` to check the evaluator and UI.
 
 ## Run
 

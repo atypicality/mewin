@@ -27,8 +27,14 @@ async function selectFile(file) {
     setStatus('Choose a JPG, PNG, WebP, HEIF, or HEIC image up to 50 MB.', true); return;
   }
   resetChat();
+  $('hand-jin').value = '';
+  $('hand-source').value = '';
+  $('hand-groups').value = '';
+  $('hand-repeats').value = '0';
+  for (const id of ['hand-flowers', 'hand-three', 'hand-inventory']) $(id).checked = false;
   busy = true; selectedFile = null; result = null; originalUrl = null;
   $('file').disabled = true; $('analyze').disabled = true;
+  $('hand-panel').hidden = true;
   $('results').hidden = true; $('annotated-tab').disabled = true;
   $('preview-image').hidden = true; $('empty').hidden = false;
   $('empty').querySelector('h3').textContent = 'Preparing photo…';
@@ -43,13 +49,13 @@ async function selectFile(file) {
     originalUrl = data.original_image; selectedFile = file;
     $('upload-controls').open = false;
     $('empty').hidden = true; $('preview-image').hidden = false;
-    showImage(false); $('analyze').disabled = false;
-    setStatus(`Ready to identify. Photo prepared at ${data.width} × ${data.height}.`);
+    showImage(false);
   } catch (error) {
     $('empty').querySelector('h3').textContent = 'Could not open photo';
     $('empty').querySelector('p').textContent = 'Choose another file to try again.';
     setStatus(error.message || 'Could not connect to the app.', true);
   } finally { busy = false; $('file').disabled = false; }
+  if (selectedFile) await analyzePhoto();
 }
 $('file').addEventListener('change', event => selectFile(event.target.files[0]));
 for (const type of ['dragenter', 'dragover']) $('dropzone').addEventListener(type, event => { event.preventDefault(); $('dropzone').classList.add('dragging'); });
@@ -63,6 +69,7 @@ $('model').addEventListener('change', () => {
   $('model-help').textContent = clip
     ? 'Ranks 42 tile labels for the whole photo. Use one tile per image. No detector or reference corrections.'
     : 'Finds tile locations and predicts each tile.';
+  $('hand-panel').hidden = true;
   $('results').hidden = true; $('annotated-tab').disabled = true;
   result = null;
   if (originalUrl) showImage(false);
@@ -74,11 +81,12 @@ $('confidence').addEventListener('input', () => {
 });
 $('original-tab').onclick = () => { if (originalUrl) showImage(false); };
 $('annotated-tab').onclick = () => { if (result) showImage(true); };
-$('analyze').onclick = async () => {
+async function analyzePhoto() {
   if (!selectedFile || busy) return;
   busy = true;
   for (const id of ['file', 'confidence', 'analyze', 'model']) $(id).disabled = true;
   $('analyze').textContent = 'Detecting…'; setStatus($('model').value === 'clip' ? 'Running CLIP… The first run also loads the model.' : 'Looking for tiles in your image…');
+  $('hand-panel').hidden = true;
   $('results').hidden = true; $('annotated-tab').disabled = true; showImage(false);
   try {
     const response = await fetch(`/api/detect?model=${$('model').value}&confidence=${Number($('confidence').value) / 100}`, { method: 'POST', headers: { 'Content-Type': selectedFile.type }, body: selectedFile });
@@ -98,6 +106,10 @@ $('analyze').onclick = async () => {
       ? `1 tile detected · ${predictions[0].tile} · Check the crop below to confirm the match.`
       : total ? Array.from(groups, ([name, count]) => `${count} × ${name}`).join(' · ')
       : 'The model did not find a tile above the selected threshold. Try a clearer photo with the tile faces visible.';
+    if (data.printed_hand) {
+      $('result-title').textContent = total === 1 ? '1 tile box' : `${total} tile boxes`;
+      $('result-description').textContent = 'These boxes are from the object detector. The Fuzhou panel uses the printed tile labels in this image.';
+    }
     const sourceImage = new Image(); sourceImage.src = originalUrl;
     await sourceImage.decode();
     $('timing').textContent = `${data.original_width} × ${data.original_height} original → ${data.width} × ${data.height} processed · ${(data.elapsed_ms / 1000).toFixed(2)} s`;
@@ -139,16 +151,120 @@ $('analyze').onclick = async () => {
     const { annotated_image, original_image, ...report } = data;
     jsonUrl = URL.createObjectURL(new Blob([JSON.stringify({ image: selectedFile.name, ...report }, null, 2)], { type: 'application/json' }));
     $('download-json').href = jsonUrl;
+    loadHand(data);
     $('results').hidden = false; $('annotated-tab').disabled = isClip;
-    showImage(!isClip); setStatus('Done. Results are ready.');
+    showImage(!isClip); setStatus('Photo analyzed.');
   } catch (error) { result = null; setStatus(error.message || 'Could not connect. Check that the app is running.', true); }
   finally {
     busy = false;
     for (const id of ['file', 'confidence', 'analyze', 'model']) $(id).disabled = false;
-    $('analyze').textContent = 'Identify tiles';
+    $('analyze').textContent = 'Analyze again';
   }
+}
+$('analyze').onclick = analyzePhoto;
+
+let handTiles = [];
+let diagramNeedsReview = false;
+const bonusNames = {
+  z: ['East wind', 'South wind', 'West wind', 'North wind', 'White dragon', 'Green dragon', 'Red dragon'],
+  F: ['Plum flower', 'Orchid flower', 'Chrysanthemum flower', 'Bamboo flower'],
+  S: ['Spring', 'Summer', 'Autumn', 'Winter']
+};
+function addTileOptions(select, codes) {
+  for (const code of codes) {
+    const option = document.createElement('option');
+    option.value = code;
+    const name = bonusNames[code[1]]?.[Number(code[0]) - 1] || tileLabel({tile: code});
+    option.textContent = `${name} (${code})`;
+    select.append(option);
+  }
+}
+addTileOptions($('hand-jin'), Fuzhou.suits);
+
+/** Map the displayed detector results or whole-image CLIP ranking to physical tiles. */
+function readRecognition(data) {
+  const clip = data.analysis_type === 'classification';
+  return (clip ? data.predictions.slice(0, 1) : data.detections).map(item => {
+    const tile = /^0[mps]$/.test(item.tile) ? '5' + item.tile[1] : item.tile;
+    const confidence = clip ? item.score : item.confidence;
+    return {tile, review: !Fuzhou.tiles.includes(tile) || !Number.isFinite(confidence)
+      || confidence < Fuzhou.rules.confidence || confidence > 1};
+  });
+}
+
+function loadHand(data) {
+  const diagram = data.printed_hand;
+  const predictions = diagram ? diagram.tiles.map(tile => ({tile})) : readRecognition(data);
+  diagramNeedsReview = Boolean(diagram?.review);
+  $('hand-reading').textContent = diagram ? `${diagram.source} · ${diagram.tiles.join(' ')}` : '';
+  $('hand-editor').open = diagramNeedsReview;
+  handTiles = predictions.map(p => p.review ? null : p.tile);
+  $('hand-codes').value = handTiles.map(tile => tile || '?').join(' ');
+  $('hand-review').replaceChildren();
+  $('hand-inventory').checked = false;
+  for (const [i, prediction] of predictions.entries()) {
+    if (!prediction.review) continue;
+    const label = document.createElement('label');
+    label.textContent = `Confirm tile ${i + 1} (model suggested ${prediction.tile}).`;
+    const select = document.createElement('select');
+    const prompt = document.createElement('option');
+    prompt.value = ''; prompt.textContent = 'Choose the tile shown';
+    select.append(prompt);
+    addTileOptions(select, Fuzhou.tiles);
+    select.onchange = () => {
+      handTiles[i] = select.value;
+      $('hand-codes').value = handTiles.map(tile => tile || '?').join(' ');
+      renderHand();
+    };
+    label.append(select);
+    $('hand-review').append(label);
+  }
+  renderHand();
+  $('hand-panel').hidden = false;
+}
+
+$('apply-hand').onclick = () => {
+  const codes = $('hand-codes').value.trim().split(/[\s,]+/).filter(Boolean);
+  const invalid = codes.find(code => !Fuzhou.tiles.includes(code));
+  if (invalid) {
+    $('hand-reading').textContent = `Check tile code “${invalid}”. Use 1–9m/p/s, 1–7z, or 1–4F/S.`;
+    return;
+  }
+  handTiles = codes;
+  diagramNeedsReview = false;
+  $('hand-review').replaceChildren();
+  $('hand-reading').textContent = `Confirmed tiles · ${codes.join(' ')}`;
+  renderHand();
 };
 
+function renderHand() {
+  const groups = $('hand-groups').value.split(/\n/).map(s => s.trim()).filter(Boolean);
+  const answer = diagramNeedsReview ? {status: 'Review tiles',
+    message: 'The printed labels are incomplete or disagree. Check the tile list and choose “Use these tiles”.'}
+    : Fuzhou.evaluate(handTiles, {
+    jin: $('hand-jin').value, source: $('hand-source').value, groups,
+    threeJin: $('hand-three').checked, twentyFlowers: $('hand-flowers').checked,
+    repeats: Number($('hand-repeats').value), allShown: $('hand-inventory').checked
+  });
+  $('hand-status').textContent = [answer.status, answer.type].filter(Boolean).join(' · ');
+  const suited = handTiles.filter(tile => Fuzhou.suits.includes(tile)).length;
+  const bonuses = handTiles.filter(tile => Fuzhou.money.includes(tile));
+  const unresolved = handTiles.length - suited - bonuses.length;
+  const bonusCounts = new Map();
+  for (const code of bonuses) bonusCounts.set(code, (bonusCounts.get(code) || 0) + 1);
+  const breakdown = Array.from(bonusCounts, ([code, n]) => `${n} × ${bonusNames[code[1]][Number(code[0]) - 1]}`);
+  const parts = [`${handTiles.length} tiles in the reading`, `${suited} suited`, `${bonuses.length} money`];
+  if (breakdown.length) parts[2] += ` (${breakdown.join(', ')})`;
+  if (unresolved) parts.push(`${unresolved} awaiting identification`);
+  $('hand-counts').textContent = parts.join(' · ');
+  $('hand-message').textContent = answer.message;
+  $('hand-inventory-label').hidden = !['Three Jin', 'Twenty flowers'].includes(answer.type);
+  const s = answer.score;
+  $('hand-score').textContent = s ? `Base ${s.base} + ${s.moneyPoints} for ${s.money} money tiles + ${s.jin} for Jin + ${s.sets} for matching bonus sets + ${s.kongs} for kongs + ${s.dealer} for dealer repeats. ×${s.multiplier}${answer.type === 'Twenty flowers' ? ' (house rate)' : ''} = ${s.perPlayer} points from each opponent. Total payout ${s.total} points.` : '';
+}
+for (const id of ['hand-jin', 'hand-source', 'hand-flowers', 'hand-three', 'hand-inventory'])
+  $(id).addEventListener('change', renderHand);
+for (const id of ['hand-groups', 'hand-repeats']) $(id).addEventListener('input', renderHand);
 
 let chatHistory = [], chatBusy = false;
 function resetChat() {
