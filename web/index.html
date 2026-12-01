@@ -22,7 +22,7 @@
 <section class="panel hand-panel" id="hand-panel" aria-labelledby="hand-title" hidden>
 <h2 id="hand-title">Hand evaluation</h2>
 <label for="hand-rules">Hand rules</label>
-<select id="hand-rules"><option id="auto-rules-option" value="auto" selected>Automatic</option><option value="14">14-tile Mahjong</option><option value="17">Fuzhou · 17 playing tiles</option></select>
+<select id="hand-rules"><option id="auto-rules-option" value="auto" selected>Automatic</option><option value="14">14-tile Mahjong</option><option value="14-honors">14-tile Mahjong with playable honors</option><option value="17">Fuzhou · 17 playing tiles</option></select>
 <h3 id="active-rules"></h3>
 <div class="hand-verdict" role="status"><h3 id="hand-status"></h3><p id="hand-counts"></p><p id="hand-message"></p><p id="hand-score"></p></div>
 <div id="fourteen-controls" hidden>
@@ -68,6 +68,9 @@
 <p class="score-note" id="score-note">Scores indicate model confidence, not the probability that a prediction is correct.</p>
 </section>
 
+<section class="panel history-panel"><details id="submission-history"><summary><strong>Submission history</strong></summary>
+<p id="history-status" class="hint" role="status"></p><div id="history-list"></div>
+</details></section>
 <section class="panel assistant-panel" aria-labelledby="assistant-title">
 <div class="assistant-heading"><h2 id="assistant-title">Gemini Mahjong assistant</h2><button id="new-chat" type="button">New chat</button></div>
 <p id="assistant-config" class="hint" role="status">Checking Gemini configuration…</p>

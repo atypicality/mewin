@@ -26,6 +26,7 @@ async function selectFile(file) {
   if ((!knownType && !/\.(jpe?g|png|webp|heif|heic)$/i.test(file.name)) || file.size > 50 * 1024 * 1024) {
     setStatus('Choose a JPG, PNG, WebP, HEIF, or HEIC image up to 50 MB.', true); return;
   }
+  activeSubmission = null;
   resetChat();
   $('hand-rules').value = 'auto';
   $('hand-jin').value = '';
@@ -182,7 +183,18 @@ async function analyzePhoto() {
     const { annotated_image, original_image, ...report } = data;
     jsonUrl = URL.createObjectURL(new Blob([JSON.stringify({ image: selectedFile.name, ...report }, null, 2)], { type: 'application/json' }));
     $('download-json').href = jsonUrl;
+    activeSubmission = null;
     loadHand(data, sourceImage);
+    try {
+      const preview = document.createElement('canvas');
+      const scale = Math.min(1, 960 / Math.max(data.width, data.height));
+      preview.width = Math.max(1, Math.round(data.width * scale));
+      preview.height = Math.max(1, Math.round(data.height * scale));
+      preview.getContext('2d').drawImage(sourceImage, 0, 0, preview.width, preview.height);
+      startSubmission(selectedFile.name, preview.toDataURL('image/jpeg', .72), data.annotated_image);
+    } catch {
+      $('history-status').textContent = 'Could not save this image preview to history.';
+    }
     $('results').hidden = false; $('annotated-tab').disabled = isClip;
     showImage(!isClip); setStatus('Photo analyzed.');
   } catch (error) { result = null; setStatus(error.message || 'Could not connect. Check that the app is running.', true); }
@@ -272,7 +284,27 @@ function renderTileEditors(predictions = [], detections, sourceImage) {
       renderHand();
     };
     label.append(select);
-    $('hand-review').append(label);
+    const card = document.createElement('div');
+    card.className = 'hand-tile';
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', `Remove tile ${i + 1}`);
+    remove.onclick = () => {
+      const scrollLeft = $('hand-review').scrollLeft;
+      handTiles.splice(i, 1);
+      $('hand-codes').value = handTiles.map(code => code || '?').join(' ');
+      $('hand-reading').textContent = `Removed tile ${i + 1}.`;
+      renderTileEditors(predictions.filter((_, n) => n !== i), detections?.filter((_, n) => n !== i), sourceImage);
+      renderHand();
+      $('hand-review').scrollLeft = scrollLeft;
+      const nextCard = $('hand-review').children[Math.min(i, handTiles.length - 1)];
+      (nextCard?.querySelector('select') || $('hand-rules')).focus({preventScroll: true});
+    };
+    const bonusTag = document.createElement('small');
+    bonusTag.className = 'bonus-tag';
+    card.append(label, remove, bonusTag);
+    $('hand-review').append(card);
   }
 }
 
@@ -283,6 +315,7 @@ $('apply-hand').onclick = () => {
     $('hand-reading').textContent = `Check tile code “${invalid}”. Use 1–9m/p/s, 1–7z, 1–4F/S, or J.`;
     return;
   }
+  if (activeSubmission) startSubmission(activeSubmission.name, activeSubmission.image, activeSubmission.markedImage, false);
   handTiles = codes;
   renderTileEditors();
   $('hand-reading').textContent = `Confirmed tiles · ${codes.join(' ')}`;
@@ -300,9 +333,14 @@ function renderHand() {
   // member of a declared kong does not occupy a 14-tile playing slot.
   const kongs = groups.filter(group => /^\*?([1-9][mps]|[1-7]z)(?:\s+\1){3}$/.test(group)).length;
   const mode = $('hand-rules').value || 'auto';
+  const includeHonors = mode === '14-honors';
+  const joker = $('fourteen-joker').value;
+  const excluded = handTiles.filter(tile => Fuzhou.money.includes(tile)
+    && !(tile.endsWith('z') && (includeHonors || tile === joker)));
+
   const special = $('hand-three').checked || $('hand-flowers').checked || flowers + honors >= Fuzhou.rules.flowerTarget
     || ($('hand-jin').value && handTiles.filter(t => t === $('hand-jin').value).length === 3);
-  const fourteen = mode === '14' || (mode === 'auto' && !special && handTiles.length - flowers - kongs <= 14);
+  const fourteen = mode === '14' || includeHonors || (mode === 'auto' && !special && handTiles.length - excluded.length - kongs <= 14);
   const rulesName = fourteen ? '14-tile Mahjong' : 'Fuzhou · 17 playing tiles';
   $('active-rules').textContent = rulesName;
   $('auto-rules-option').textContent = mode === 'auto' ? `Automatic · ${rulesName}` : 'Automatic';
@@ -312,7 +350,7 @@ function renderHand() {
   let answer;
   if (fourteen) {
     answer = Fuzhou.evaluateFourteen(handTiles, groups, {
-      joker: $('fourteen-joker').value, threeInstant: $('fourteen-three').checked
+      joker, includeHonors, threeInstant: $('fourteen-three').checked
     });
     if (unresolved) answer = {status: 'Review tiles', message: 'Confirm the flagged tiles below to check the 14-tile hand.'};
     if (answer.status === 'Incomplete') {
@@ -328,13 +366,19 @@ function renderHand() {
     });
   }
   $('hand-status').textContent = [answer.status, answer.type].filter(Boolean).join(' · ');
-  const bonuses = handTiles.filter(tile => Fuzhou.money.includes(tile) && !(fourteen && tile.endsWith('z')));
+  const bonuses = fourteen ? excluded : handTiles.filter(tile => Fuzhou.money.includes(tile));
+  const bonusTiles = new Set(bonuses);
+  Array.from($('hand-review').children).forEach((card, index) => {
+    const tag = card.querySelector('.bonus-tag');
+    tag.hidden = !bonusTiles.has(handTiles[index]);
+    tag.textContent = fourteen ? 'Excluded' : 'Money tile';
+  });
   const bonusCounts = new Map();
   for (const code of bonuses) bonusCounts.set(code, (bonusCounts.get(code) || 0) + 1);
   const breakdown = Array.from(bonusCounts, ([code, n]) => `${n} × ${bonusNames[code[1]][Number(code[0]) - 1]}`);
   const parts = [`${handTiles.length} tiles in the reading`, `${suited} suited`];
-  if (fourteen) parts.push(`${honors} honor${honors === 1 ? '' : 's'}`);
-  let bonusLabel = `${bonuses.length} ${fourteen ? 'bonus' : 'money'}`;
+  if (fourteen && includeHonors) parts.push(`${honors} honor${honors === 1 ? '' : 's'}`);
+  let bonusLabel = `${bonuses.length} ${fourteen ? 'excluded' : 'money'}`;
   if (breakdown.length) bonusLabel += ` (${breakdown.join(', ')})`;
   parts.push(bonusLabel);
   if (printedJokers) parts.push(`${printedJokers} printed joker${printedJokers === 1 ? '' : 's'}`);
@@ -344,7 +388,110 @@ function renderHand() {
   $('hand-inventory-label').hidden = !['Three Jin', 'Twenty flowers'].includes(answer.type);
   const s = answer.score;
   $('hand-score').textContent = s ? `Base ${s.base} + ${s.moneyPoints} for ${s.money} money tiles + ${s.jin} for Jin + ${s.sets} for matching bonus sets + ${s.kongs} for kongs + ${s.dealer} for dealer repeats. ×${s.multiplier}${answer.type === 'Twenty flowers' ? ' (house rate)' : ''} = ${s.perPlayer} points from each opponent. Total payout ${s.total} points.` : '';
+  saveSubmission();
 }
+
+const historyPrefix = 'mewin.hand.v1.';
+const valueFields = ['hand-rules','fourteen-joker','hand-jin','hand-source','hand-groups','hand-repeats'];
+const checkedFields = ['fourteen-three','hand-flowers','hand-three','hand-inventory'];
+let activeSubmission = null;
+
+function startSubmission(name, image, markedImage, save = true) {
+  const time = Date.now();
+  activeSubmission = {id: historyPrefix + time + '.' + Math.random().toString(36).slice(2), time, name, image, markedImage};
+  if (save) saveSubmission();
+}
+
+function saveSubmission() {
+  if (!activeSubmission) return;
+  const settings = {};
+  for (const id of valueFields) settings[id] = $(id).value;
+  for (const id of checkedFields) settings[id] = Boolean($(id).checked);
+  const entry = {...activeSubmission, tiles: handTiles.slice(), settings, verdict: $('hand-status').textContent};
+  try {
+    localStorage.setItem(entry.id, JSON.stringify(entry));
+    renderHistory();
+  } catch {
+    $('history-status').textContent = 'Could not save this hand. Storage may be full or unavailable. Remove an older entry to free space.';
+  }
+}
+
+function openSubmission(entry) {
+  if (busy) return;
+  resetChat();
+  selectedFile = null;
+  const marked = typeof entry.markedImage === 'string' && entry.markedImage.startsWith('data:image/jpeg;base64,');
+  result = marked ? {annotated_image: entry.markedImage} : null;
+  if (jsonUrl) URL.revokeObjectURL(jsonUrl);
+  jsonUrl = null;
+  originalUrl = entry.image;
+  $('filename').textContent = entry.name;
+  $('file').value = '';
+  $('empty').hidden = true;
+  $('preview-image').hidden = false;
+  $('annotated-tab').disabled = !marked;
+  $('analyze').disabled = true;
+  $('results').hidden = true;
+  showImage(false);
+  for (const id of valueFields) $(id).value = entry.settings[id] ?? '';
+  for (const id of checkedFields) $(id).checked = Boolean(entry.settings[id]);
+  handTiles = entry.tiles.slice();
+  $('hand-codes').value = handTiles.map(tile => tile || '?').join(' ');
+  $('hand-reading').textContent = 'Saved hand';
+  $('hand-editor').open = false;
+  renderTileEditors();
+  activeSubmission = null;
+  renderHand();
+  activeSubmission = entry;
+  $('hand-panel').hidden = false;
+  setStatus('Opened from local history.');
+}
+
+function renderHistory() {
+  const list = $('history-list');
+  list.replaceChildren();
+  try {
+    const entries = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(historyPrefix)) continue;
+      let entry;
+      try { entry = JSON.parse(localStorage.getItem(key)); } catch { continue; }
+      if (entry?.id === key && Array.isArray(entry.tiles) && entry.settings &&
+          typeof entry.image === 'string' && entry.image.startsWith('data:image/jpeg;base64,')) entries.push(entry);
+    }
+    for (const entry of entries.sort((a,b) => b.time - a.time)) {
+      const row = document.createElement('div');
+      const open = document.createElement('button');
+      open.type = 'button';
+      const thumb = document.createElement('img');
+      thumb.src = entry.image; thumb.alt = ''; thumb.loading = 'lazy';
+      const info = document.createElement('span');
+      info.textContent = `${entry.name} · ${new Date(entry.time).toLocaleString()} · ${entry.tiles.length} tiles · ${entry.verdict}`;
+      open.append(thumb, info);
+      open.onclick = () => openSubmission(entry);
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.textContent = 'Delete';
+      remove.setAttribute('aria-label', `Delete saved hand ${entry.name}`);
+      remove.onclick = () => {
+        try {
+          localStorage.removeItem(entry.id);
+          if (activeSubmission?.id === entry.id) activeSubmission = null;
+          renderHistory();
+        } catch { $('history-status').textContent = 'Could not delete the saved hand.'; }
+      };
+      row.append(open, remove); list.append(row);
+    }
+    $('history-status').textContent = entries.length ? `${entries.length} saved on this browser` : 'No saved hands yet.';
+  } catch { $('history-status').textContent = 'Local history is unavailable in this browser.'; }
+}
+renderHistory();
+window.addEventListener('storage', event => {
+  if (event.key === null || event.key.startsWith(historyPrefix)) {
+    if (!event.newValue && (!event.key || event.key === activeSubmission?.id)) activeSubmission = null;
+    renderHistory();
+  }
+});
 for (const id of ['hand-rules', 'fourteen-joker', 'fourteen-three', 'hand-jin', 'hand-source', 'hand-flowers', 'hand-three', 'hand-inventory'])
   $(id).addEventListener('change', renderHand);
 for (const id of ['hand-groups', 'hand-repeats']) $(id).addEventListener('input', renderHand);
