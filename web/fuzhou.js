@@ -27,6 +27,7 @@ const Fuzhou = (() => {
       return melds(rest, left);
     }
     if (tryGroup([i, i, i])) return true;
+    if (i >= suits.length) return false; // Honors can form triplets or pairs only.
     const offset = i % 9;
     for (let start = Math.max(0, offset - 2); start <= Math.min(offset, 6); start++) {
       const first = i - offset + start;
@@ -46,6 +47,54 @@ const Fuzhou = (() => {
       if (melds(rest, wild - (2 - natural))) return 'ordinary';
     }
     return null;
+  }
+
+  function lockGroups(inventory, groups, playable, maxSets, jin) {
+    const rest = new Map(inventory);
+    let kongPoints = 0, kongs = 0;
+    if (groups.length > maxSets) return {error: 'Too many declared sets for this hand.'};
+    for (const group of groups) {
+      const concealed = group.startsWith('*');
+      const set = (concealed ? group.slice(1) : group).trim().split(/\s+/).sort();
+      const same = set.every(t => t === set[0]);
+      const kong = set.length === 4 && same;
+      const run = suits.includes(set[0]) && set.length === 3 && set.every((t, i) =>
+        t[1] === set[0][1] && Number(t[0]) === Number(set[0][0]) + i);
+      if ((!kong && (concealed || set.length !== 3 || !(same || run))) ||
+          set.some(t => !playable.includes(t) || t === jin))
+        return {error: 'Check the tiles in each declared chow, pung or kong.'};
+      for (const t of set) {
+        if (!rest.get(t)) return {error: 'A declared set is missing tiles. Show all of your tiles.'};
+        rest.set(t, rest.get(t) - 1);
+      }
+      if (kong) { kongs++; kongPoints += concealed ? rules.concealedKong : rules.openKong; }
+    }
+    return {rest, kongs, kongPoints};
+  }
+
+  /** Check a conventional 14-tile shape, including declared melds. Payout depends on table rules. */
+  function evaluateFourteen(hand, groups = []) {
+    const playable = [...suits, ...codes('z', 7)];
+    const inventory = new Map();
+    for (const tile of hand) {
+      const n = (inventory.get(tile) || 0) + 1;
+      if (!tiles.includes(tile) || n > (playable.includes(tile) ? 4 : 1))
+        return {status: 'Review tiles', message: 'Check the tile identities and repeated copies.'};
+      inventory.set(tile, n);
+    }
+    const locked = lockGroups(inventory, groups, playable, 4);
+    if (locked.error) return {status: 'Review tiles', message: locked.error};
+    const count = hand.filter(tile => playable.includes(tile)).length - locked.kongs;
+    if (count !== 14) return {status: 'Incomplete', count};
+    const counts = playable.map(t => locked.rest.get(t) || 0);
+    const orphans = playable.filter(t => t.endsWith('z') || /^[19]/.test(t));
+    let type;
+    if (!groups.length && orphans.every(t => inventory.has(t)) && orphans.some(t => inventory.get(t) === 2))
+      type = 'Thirteen orphans';
+    else if (!groups.length && counts.filter(n => n === 2).length === 7)
+      type = 'Seven distinct pairs';
+    else if (shape(counts, 0)) type = 'Four sets and a pair';
+    return {status: type ? 'Win' : 'Not Win', type, count};
   }
 
   /** Evaluate recognized tile codes including tabled sets, bonus tiles and the last tile.
@@ -101,25 +150,9 @@ const Fuzhou = (() => {
     }
     if (jin && !suits.includes(jin)) return pending('Select a suited Jin tile.');
     if (jins > 3 && source !== 'opening') return pending('Exclude the revealed Jin indicator from the photo.');
-    const rest = new Map(inventory);
-    let kongPoints = 0, kongs = 0;
-    if (groups.length > 5) return pending('Enter at most five declared sets.');
-    for (const group of groups) {
-      const concealed = group.startsWith('*');
-      const set = (concealed ? group.slice(1) : group).trim().split(/\s+/).sort();
-      const same = set.every(t => t === set[0]);
-      const kong = set.length === 4 && same;
-      const run = set.length === 3 && set.every((t, i) =>
-        t[1] === set[0][1] && Number(t[0]) === Number(set[0][0]) + i);
-      if ((!kong && (concealed || set.length !== 3 || !(same || run))) ||
-          set.some(t => !suits.includes(t) || t === jin))
-        return pending('Check each declared chow, pung or kong. Declared sets must use natural suited tiles.');
-      for (const t of set) {
-        if (!rest.get(t)) return pending('A declared set is missing tiles from the photo. ' + showAll);
-        rest.set(t, rest.get(t) - 1);
-      }
-      if (kong) { kongs++; kongPoints += concealed ? rules.concealedKong : rules.openKong; }
-    }
+    const locked = lockGroups(inventory, groups, suits, 5, jin);
+    if (locked.error) return pending(locked.error);
+    const {rest, kongs, kongPoints} = locked;
     const count = hand.length - bonus - kongs;
     if (count > 17) return pending('Check for extra tiles or enter your declared kongs. ' + showAll);
     let type = instant;
@@ -149,6 +182,6 @@ const Fuzhou = (() => {
     score.total = score.perPlayer * rules.payers;
     return {status: 'Win', type, score, message: ''};
   }
-  return {rules, suits, tiles, money, evaluate};
+  return {rules, suits, tiles, money, evaluate, evaluateFourteen};
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Fuzhou;

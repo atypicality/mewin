@@ -1,10 +1,10 @@
 {
-  "timestamp_utc": "2026-11-20T16:09:43.288013+00:00",
-  "python": "3.13.11",
-  "weights": "C:\\Users\\langd4\\Documents\\GitHub\\mewin\\models\\mahjong-ar-yolov8n.onnx",
+  "timestamp_utc": "2026-11-30T23:47:31.990772+00:00",
+  "python": "3.9.6",
+  "weights": "/Users/brian/Documents/GitHub/mewin/models/mahjong-ar-yolov8n.onnx",
   "weights_sha256": "63b683c7f50e4e9c65492d53530e6722c58d2b34350480ee979fb8ba92b7fe5a",
   "confidence_threshold": 0.4,
-  "pipeline": "web_app.analyze / YOLO / CPU / 640",
+  "pipeline": "web_app.analyze / YOLO / multi-scale plus face refinement / CPU / 640",
   "manifest": {
     "schema_version": 1,
     "cases": [
@@ -224,8 +224,8 @@
   "summary": {
     "development": {
       "cases": 6,
-      "passed": 5,
-      "exact_hand_accuracy": 0.8333333333333334,
+      "passed": 6,
+      "exact_hand_accuracy": 1.0,
       "slices": {
         "clear": {
           "cases": 4,
@@ -234,8 +234,8 @@
         },
         "illustration": {
           "cases": 2,
-          "passed": 1,
-          "exact_hand_accuracy": 0.5
+          "passed": 2,
+          "exact_hand_accuracy": 1.0
         }
       },
       "robustness": {
@@ -255,8 +255,8 @@
     },
     "test": {
       "cases": 10,
-      "passed": 8,
-      "exact_hand_accuracy": 0.8,
+      "passed": 9,
+      "exact_hand_accuracy": 0.9,
       "slices": {
         "clear": {
           "cases": 4,
@@ -270,8 +270,8 @@
         },
         "multi_tile": {
           "cases": 4,
-          "passed": 3,
-          "exact_hand_accuracy": 0.75
+          "passed": 4,
+          "exact_hand_accuracy": 1.0
         }
       },
       "robustness": {
@@ -445,16 +445,12 @@
       "notes": "Visually reviewed existing development image; not held out.",
       "image_sha256": "0dca6a6257f10330b5e99e527ab17ab2a0fadabc2f2138aeb1cedc3f02590455",
       "observed": {
-        "1S": 1
-      },
-      "passed": false,
-      "missing": {
         "1s": 1
       },
-      "extra": {
-        "1S": 1
-      },
-      "failure_type": "missing_and_extra"
+      "passed": true,
+      "missing": {},
+      "extra": {},
+      "failure_type": "pass"
     },
     {
       "id": "T01",
@@ -674,14 +670,13 @@
         "5m": 1,
         "9p": 1,
         "8m": 1,
+        "1s": 1,
         "8s": 1
       },
-      "passed": false,
-      "missing": {
-        "1s": 1
-      },
+      "passed": true,
+      "missing": {},
       "extra": {},
-      "failure_type": "missed_tiles"
+      "failure_type": "pass"
     },
     {
       "id": "T09",

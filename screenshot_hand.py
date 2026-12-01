@@ -37,6 +37,8 @@ def _fits_groups(inventory, groups):
     if not seen:
         return False
     if kind == 'run':
+        if seen[0][1] not in 'mps':
+            return False
         choices = [[f'{n+i}{seen[0][1]}' for i in range(3)] for n in range(1, 8)]
     else:
         choices = [[seen[0]] * {'pung': 3, 'pair': 2, 'kong': 4}[kind]]
@@ -94,13 +96,81 @@ def parse_layout(boxes):
     # Both views show the same inventory. Take maximum multiplicity per code.
     # Even the tile at a cropped edge must be legible somewhere in the image.
     joined = Counter(rack) | Counter(t for _, group in groups for t in group)
-    inventory = Counter({t: n for t, n in joined.items() if t[1] in 'mps'})
-    complete = (len(groups) == 6 and sum(kind == 'pair' for kind, _ in groups) == 1
+    inventory = Counter({t: n for t, n in joined.items() if t[1] in ('mpsz' if len(groups) == 5 else 'mps')})
+    complete = (len(groups) in (5, 6) and sum(kind == 'pair' for kind, _ in groups) == 1
                 and all(n <= 4 for n in inventory.values()) and _fits_groups(inventory, groups))
     uncertain = any(w[4] < MIN_SCORE for row in rack_rows for w in row) or any(
         w[4] < MIN_SCORE for w in cell_words)
     return {'layout': 'diagram', 'tiles': list(joined.elements()), 'review': uncertain or not complete,
             'source': 'Printed hand and set diagram'}
+
+
+def _dot_diagram(image):
+    """Read a flat-color circle-suit diagram with a rack and enlarged copies below."""
+    import cv2
+    import numpy as np
+
+    # Photos have many tones. Only attempt this path on flat illustrations.
+    palette = image.resize((96, 96), Image.Resampling.NEAREST).getcolors(96 * 96)
+    common = sorted(palette, reverse=True)
+    if common[0][0] < 96 * 96 * .15:
+        return None
+    rgb = np.asarray(image)
+    for frequency, color in common[:5]:
+        if frequency < 96 * 96 * .06:
+            break
+        mask = cv2.inRange(rgb, tuple(max(0, c-8) for c in color), tuple(min(255, c+8) for c in color))
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        faces = []
+        for contour in contours:
+            x, y, w, h = cv2.boundingRect(contour)
+            if w >= 16 and .5 < w/h < .95 and cv2.contourArea(contour) > .85*w*h:
+                faces.append((x, y, w, h))
+        if len(faces) != 28:
+            continue
+        faces.sort(key=lambda b: b[1])
+        rack, enlarged = faces[:14], faces[14:]
+        if (max(y for _, y, _, _ in rack) - rack[0][1] > rack[0][3]*.35
+                or min(b[2] for b in enlarged) < 1.35*max(b[2] for b in rack)
+                or min(b[1] for b in enlarged) < max(y+h for _, y, _, h in rack)):
+            continue
+
+        def face_details(box):
+            x, y, w, h = box
+            crop = rgb[y:y+h, x:x+w]
+            # Remove the rank in the corner and borders before counting pips.
+            center = crop[round(.15*h):round(.96*h), round(.035*w):round(.965*w)]
+            center = cv2.resize(center, (96, 112), interpolation=cv2.INTER_AREA)
+            ink = (np.max(np.abs(center.astype('int16') - color), axis=2) > 70).astype('uint8')
+            contours, _ = cv2.findContours(ink, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            circles = 0
+            for c in contours:
+                area = cv2.contourArea(c)
+                if area < 45:
+                    continue
+                _, _, cw, ch = cv2.boundingRect(c)
+                perimeter = cv2.arcLength(c, True)
+                if not (.72 < cw/ch < 1.4 and 4*np.pi*area/perimeter**2 > .64):
+                    return center, None
+                circles += 1
+            return center, f'{circles}p' if 1 <= circles <= 9 else None
+
+        templates = [face_details(face) for face in enlarged]
+        if any(tile is None for _, tile in templates):
+            continue
+        tiles = []
+        for face in sorted(rack):
+            small, _ = face_details(face)
+            matches = [(float(cv2.matchTemplate(small, large, cv2.TM_CCOEFF_NORMED)[0, 0]), tile)
+                       for large, tile in templates]
+            best, tile = max(matches)
+            if best < .78 or any(score > best-.05 and other != tile for score, other in matches):
+                break
+            tiles.append(tile)
+        if len(tiles) == 14 and Counter(tiles) == Counter(t for _, t in templates):
+            return {'layout': 'diagram', 'tiles': tiles, 'review': False,
+                    'source': 'Circle-suit rack and matching enlarged tiles'}
+    return None
 
 
 @lru_cache(maxsize=1)
@@ -113,6 +183,9 @@ def read_screenshot(image):
     """Read notation locally. Ordinary photos continue through the object detector."""
     if min(image.size) < 60 or all(lo == hi for lo, hi in image.getextrema()):
         return None
+    diagram = _dot_diagram(image)
+    if diagram:
+        return diagram
     scale = min(2, 1500 / max(image.size))
     resized = image.resize(tuple(max(1, round(n * scale)) for n in image.size), Image.Resampling.BICUBIC)
     boxes, _ = _reader()(resized, use_cls=False)

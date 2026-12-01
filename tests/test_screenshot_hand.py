@@ -27,6 +27,20 @@ class ScreenshotTests(unittest.TestCase):
         self.assertEqual(Counter(hand['tiles']), Counter(
             '1m 2m 2m 2m 3m 4m 4m 5m 5m 6m 6m 3p 4p 5p 5s 6s 7s'.split()))
 
+    def test_fourteen_dots_repeated_at_two_scales(self):
+        from screenshot_hand import read_screenshot
+        with Image.open(Path(__file__).parent / 'fixtures' / 'fourteen-dots-diagram.png') as image:
+            reading = read_screenshot(image)
+        self.assertEqual(reading['tiles'], '1p 1p 2p 2p 2p 3p 4p 5p 4p 5p 6p 9p 9p 9p'.split())
+        self.assertFalse(reading['review'])
+
+    def test_four_meld_printed_diagram_with_an_honor_pair(self):
+        groups = ['1m2m3m', '2s3s4s', '3p4p5p', '1z1z1z', '2z2z']
+        headings = ['sequence'] * 3 + ['pung', 'eye']
+        boxes = [box(i*90, 20, label) for i, label in enumerate(headings)]
+        boxes += [box(i*90, 34, group) for i, group in enumerate(groups)]
+        self.assertFalse(parse_layout(boxes)['review'])
+
     def test_headline_alone_cannot_establish_a_win(self):
         self.assertIsNone(parse_layout([box(10, 5, 'This is a winning hand!')]))
 

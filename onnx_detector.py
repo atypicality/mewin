@@ -63,6 +63,47 @@ def nms(boxes, scores, threshold=0.7):
     return keep
 
 
+def _overlap(a, b):
+    """Match detections in original image coordinates, including a partially boxed face."""
+    w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    intersection = w * h
+    area_a = (a[2] - a[0]) * (a[3] - a[1])
+    area_b = (b[2] - b[0]) * (b[3] - b[1])
+    return intersection / max(area_a + area_b - intersection, 1e-9)
+
+
+def fuse_views(views, threshold):
+    """Give each scale one vote per location and keep the winning label's strongest box."""
+    from collections import Counter
+    groups = []
+    for view_id, detections in enumerate(views):
+        for item in sorted(detections, key=lambda d: -d['confidence']):
+            matches = [(_overlap(item['xyxy'], group[0][1]['xyxy']), i)
+                       for i, group in enumerate(groups) if group[-1][0] != view_id]
+            overlap, i = max(matches, default=(0, 0))
+            if overlap >= .32:
+                groups[i].append((view_id, item))
+            else:
+                groups.append([(view_id, item)])
+    selected = []
+    for group in groups:
+        votes = Counter()
+        for _, item in group:
+            votes[item['class_id']] += item['confidence']
+        winner = max(votes, key=votes.get)
+        best = max((d for _, d in group if d['class_id'] == winner), key=lambda d: d['confidence'])
+        # Extra scales sometimes box a single motif on a large tile. Require
+        # corroboration for new boxes unless the detector is especially confident.
+        if best['confidence'] >= threshold and (len(group) > 1 or group[0][0] == 0 or best['confidence'] >= .85):
+            selected.append(best)
+    if not selected:
+        return []
+    import numpy as np
+    keep = nms(np.array([d['xyxy'] for d in selected]), np.array([d['confidence'] for d in selected]), .45)
+    return [selected[i] for i in keep]
+
+
 class OnnxDetector:
     task = 'detect'
 
@@ -83,7 +124,6 @@ class OnnxDetector:
         self.names = {int(index): label for index, label in labels.items()}
 
     def detect(self, source, class_ids, conf, imgsz, device):
-        import numpy as np
         from PIL import Image, ImageOps
         if imgsz != 640:
             raise ValueError('The AR-Mahjong ONNX model requires --imgsz 640.')
@@ -91,11 +131,49 @@ class OnnxDetector:
             raise ValueError('The direct ONNX detector uses CPU; use --device cpu.')
         with Image.open(source) as opened:
             original = ImageOps.exif_transpose(opened).convert('RGB')
+        if set(class_ids) == set(self.names):
+            # Full-frame views retain detail in racks. More padding helps a
+            # single close-up look like the tile sizes seen during training.
+            views = [self._view(original, class_ids, max(conf * .65, .01), padding)
+                     for padding in (.4, .8, .15, 0)]
+            detections = fuse_views(views, conf)
+            if 3 <= len(detections) <= 64:
+                detections = [self._refine_face(original, d, class_ids, conf) for d in detections]
+        else:
+            detections = self._view(original, class_ids, conf, .4)
+        return DetectionResult(original, self.names, detections)
+
+    def _refine_face(self, image, detection, class_ids, threshold):
+        """Reread small tile faces at close range while preserving the original locations."""
+        from math import floor, ceil
+        x1, y1, x2, y2 = detection['xyxy']
+        w, h = x2-x1, y2-y1
+        if max(w, h) > .35 * max(image.size) or min(w, h) < 8:
+            return detection
+        left, top = max(0, floor(x1-.12*w)), max(0, floor(y1-.12*h))
+        right, bottom = min(image.width, ceil(x2+.12*w)), min(image.height, ceil(y2+.12*h))
+        crop = image.crop((left, top, right, bottom))
+        target = [x1-left, y1-top, x2-left, y2-top]
+        votes = []
+        for padding in (.4, .8):
+            closeups = self._view(crop, class_ids, threshold, padding)
+            aligned = [d for d in closeups if _overlap(target, d['xyxy']) >= .5]
+            if not aligned:
+                return detection
+            votes.append(max(aligned, key=lambda d: d['confidence']))
+        best = max(votes, key=lambda d: d['confidence'])
+        if votes[0]['class_id'] == votes[1]['class_id'] and min(d['confidence'] for d in votes) >= .65:
+            return {**detection, 'class_id': best['class_id'], 'confidence': best['confidence']}
+        return detection
+
+    def _view(self, original, class_ids, conf, padding):
+        import numpy as np
+        from PIL import Image, ImageOps
         width, height = original.size
-        border = round(max(width, height) * 0.4)
+        border = round(max(width, height) * padding)
         padded = ImageOps.expand(original, border=border, fill='white')
         scale = min(640 / padded.width, 640 / padded.height)
-        resized = padded.resize((round(padded.width * scale), round(padded.height * scale)),
+        resized = padded.resize((max(1, round(padded.width * scale)), max(1, round(padded.height * scale))),
                                 Image.Resampling.BILINEAR)
         left = round((640 - resized.width) / 2 - 0.1)
         top = round((640 - resized.height) / 2 - 0.1)
@@ -123,4 +201,4 @@ class OnnxDetector:
             detections.append({'class_id': int(classes[index]),
                                'confidence': round(float(scores[index]), 4),
                                'xyxy': [round(float(value), 2) for value in box]})
-        return DetectionResult(original, self.names, detections)
+        return detections

@@ -74,3 +74,26 @@ test('a photo alone distinguishes certain wins, losses, and Jin-dependent outcom
   const shortWithKong = tiles('1m 1m 1m 1m 2m 2m 2m 1p 2p 3p 4p 5p 6p 7p 8p 9p 9s');
   assert.equal(evaluate(shortWithKong, {groups:['1m 1m 1m 1m']}).status, 'Insufficient Tiles');
 });
+
+test('14-tile hands accept the illustrated all-dots hand and honor sets or pairs', () => {
+  const {evaluateFourteen} = require('../web/fuzhou.js');
+  const dots = tiles('1p 1p 2p 2p 2p 3p 4p 5p 4p 5p 6p 9p 9p 9p');
+  assert.equal(evaluateFourteen(dots).type, 'Four sets and a pair');
+  const honors = tiles('1z 1z 1z 3m 4m 5m 3s 4s 5s 7p 8p 9p 7z 7z');
+  assert.equal(evaluateFourteen([...honors, '2F'], ['1z 1z 1z']).status, 'Win');
+  assert.equal(evaluateFourteen([...honors, '1z'], ['*1z 1z 1z 1z']).status, 'Win');
+  assert.equal(evaluateFourteen(['2z','3z', ...honors.slice(2)]).status, 'Not Win');
+  assert.equal(evaluateFourteen(honors.slice(1)).count, 13);
+  assert.equal(evaluateFourteen([...dots.slice(0,-1),null]).status, 'Review tiles');
+  assert.equal(evaluateFourteen(hand).count, 17);
+});
+
+test('14-tile exceptional shapes require the exact closed inventory', () => {
+  const {evaluateFourteen} = require('../web/fuzhou.js');
+  const pairs = tiles('1m 1m 3m 3m 5m 5m 7m 7m 9m 9m 3z 3z 4z 4z');
+  assert.equal(evaluateFourteen(pairs).type, 'Seven distinct pairs');
+  assert.equal(evaluateFourteen([...pairs.slice(0,-2), '3z', '3z']).status, 'Not Win');
+  const orphans = tiles('1m 9m 1p 9p 1s 9s 1z 2z 3z 4z 5z 6z 7z 7z');
+  assert.equal(evaluateFourteen(orphans).type, 'Thirteen orphans');
+  assert.equal(evaluateFourteen([...orphans.slice(1), '2m']).status, 'Not Win');
+});

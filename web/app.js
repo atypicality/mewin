@@ -108,7 +108,7 @@ async function analyzePhoto() {
       : 'The model did not find a tile above the selected threshold. Try a clearer photo with the tile faces visible.';
     if (data.printed_hand) {
       $('result-title').textContent = total === 1 ? '1 tile box' : `${total} tile boxes`;
-      $('result-description').textContent = 'These boxes are from the object detector. The Fuzhou panel uses the printed tile labels in this image.';
+      $('result-description').textContent = 'These boxes are from the object detector. The hand evaluation uses the rack or diagram shown above.';
     }
     const sourceImage = new Image(); sourceImage.src = originalUrl;
     await sourceImage.decode();
@@ -164,7 +164,6 @@ async function analyzePhoto() {
 $('analyze').onclick = analyzePhoto;
 
 let handTiles = [];
-let diagramNeedsReview = false;
 const bonusNames = {
   z: ['East wind', 'South wind', 'West wind', 'North wind', 'White dragon', 'Green dragon', 'Red dragon'],
   F: ['Plum flower', 'Orchid flower', 'Chrysanthemum flower', 'Bamboo flower'],
@@ -195,22 +194,26 @@ function readRecognition(data) {
 function loadHand(data) {
   const diagram = data.printed_hand;
   const predictions = diagram ? diagram.tiles.map(tile => ({tile})) : readRecognition(data);
-  diagramNeedsReview = Boolean(diagram?.review);
-  $('hand-reading').textContent = diagram ? `${diagram.source} · ${diagram.tiles.join(' ')}` : '';
+  const diagramNeedsReview = Boolean(diagram?.review);
+  const uncertain = predictions.filter(p => p.review && Fuzhou.tiles.includes(p.tile)).length;
+  $('hand-reading').textContent = diagram
+    ? `${diagram.source} · ${diagram.tiles.join(' ')}${diagramNeedsReview ? ' · Check the reading against the diagram.' : ''}`
+    : uncertain ? `Model flagged ${uncertain} low-confidence or unverified prediction${uncertain === 1 ? '' : 's'}. You can correct these below.` : '';
   $('hand-editor').open = diagramNeedsReview;
-  handTiles = predictions.map(p => p.review ? null : p.tile);
+  handTiles = predictions.map(p => Fuzhou.tiles.includes(p.tile) ? p.tile : null);
   $('hand-codes').value = handTiles.map(tile => tile || '?').join(' ');
   $('hand-review').replaceChildren();
   $('hand-inventory').checked = false;
   for (const [i, prediction] of predictions.entries()) {
     if (!prediction.review) continue;
     const label = document.createElement('label');
-    label.textContent = `Confirm tile ${i + 1} (model suggested ${prediction.tile}).`;
+    label.textContent = `Tile ${i + 1} · model suggested ${prediction.tile}`;
     const select = document.createElement('select');
     const prompt = document.createElement('option');
     prompt.value = ''; prompt.textContent = 'Choose the tile shown';
     select.append(prompt);
     addTileOptions(select, Fuzhou.tiles);
+    select.value = handTiles[i] || '';
     select.onchange = () => {
       handTiles[i] = select.value;
       $('hand-codes').value = handTiles.map(tile => tile || '?').join(' ');
@@ -231,7 +234,6 @@ $('apply-hand').onclick = () => {
     return;
   }
   handTiles = codes;
-  diagramNeedsReview = false;
   $('hand-review').replaceChildren();
   $('hand-reading').textContent = `Confirmed tiles · ${codes.join(' ')}`;
   renderHand();
@@ -239,30 +241,54 @@ $('apply-hand').onclick = () => {
 
 function renderHand() {
   const groups = $('hand-groups').value.split(/\n/).map(s => s.trim()).filter(Boolean);
-  const answer = diagramNeedsReview ? {status: 'Review tiles',
-    message: 'The printed labels are incomplete or disagree. Check the tile list and choose “Use these tiles”.'}
-    : Fuzhou.evaluate(handTiles, {
-    jin: $('hand-jin').value, source: $('hand-source').value, groups,
-    threeJin: $('hand-three').checked, twentyFlowers: $('hand-flowers').checked,
-    repeats: Number($('hand-repeats').value), allShown: $('hand-inventory').checked
-  });
-  $('hand-status').textContent = [answer.status, answer.type].filter(Boolean).join(' · ');
   const suited = handTiles.filter(tile => Fuzhou.suits.includes(tile)).length;
-  const bonuses = handTiles.filter(tile => Fuzhou.money.includes(tile));
-  const unresolved = handTiles.length - suited - bonuses.length;
+  const honors = handTiles.filter(tile => tile?.endsWith('z')).length;
+  const flowers = handTiles.filter(tile => /[FS]$/.test(tile)).length;
+  const unresolved = handTiles.length - suited - honors - flowers;
+  // Unknown identities still occupy a physical slot. A bonus or the fourth
+  // member of a declared kong does not occupy a 14-tile playing slot.
+  const kongs = groups.filter(group => /^\*?([1-9][mps]|[1-7]z)(?:\s+\1){3}$/.test(group)).length;
+  const mode = $('hand-rules').value || 'auto';
+  const special = $('hand-three').checked || $('hand-flowers').checked || flowers + honors >= Fuzhou.rules.flowerTarget
+    || ($('hand-jin').value && handTiles.filter(t => t === $('hand-jin').value).length === 3);
+  const fourteen = mode === '14' || (mode === 'auto' && !special && handTiles.length - flowers - kongs <= 14);
+  $('active-rules').textContent = fourteen ? '14-tile Mahjong' : 'Fuzhou · 17 playing tiles';
+  $('fuzhou-controls').hidden = fourteen;
+  $('dealer-controls').hidden = fourteen;
+  let answer;
+  if (fourteen) {
+    answer = Fuzhou.evaluateFourteen(handTiles, groups);
+    if (unresolved) answer = {status: 'Review tiles', message: 'Confirm the flagged tiles below to check the 14-tile hand.'};
+    if (answer.status === 'Incomplete') {
+      answer = {status: 'Insufficient Tiles', message: answer.count < 14
+        ? `Show all of your tiles, including the last tile. This reading needs ${14 - answer.count} more playing tile${answer.count === 13 ? '' : 's'}.`
+        : 'Check for extra tiles or enter any declared kongs.'};
+    }
+  } else {
+    answer = Fuzhou.evaluate(handTiles, {
+      jin: $('hand-jin').value, source: $('hand-source').value, groups,
+      threeJin: $('hand-three').checked, twentyFlowers: $('hand-flowers').checked,
+      repeats: Number($('hand-repeats').value), allShown: $('hand-inventory').checked
+    });
+  }
+  $('hand-status').textContent = [answer.status, answer.type].filter(Boolean).join(' · ');
+  const bonuses = handTiles.filter(tile => Fuzhou.money.includes(tile) && !(fourteen && tile.endsWith('z')));
   const bonusCounts = new Map();
   for (const code of bonuses) bonusCounts.set(code, (bonusCounts.get(code) || 0) + 1);
   const breakdown = Array.from(bonusCounts, ([code, n]) => `${n} × ${bonusNames[code[1]][Number(code[0]) - 1]}`);
-  const parts = [`${handTiles.length} tiles in the reading`, `${suited} suited`, `${bonuses.length} money`];
-  if (breakdown.length) parts[2] += ` (${breakdown.join(', ')})`;
+  const parts = [`${handTiles.length} tiles in the reading`, `${suited} suited`];
+  if (fourteen) parts.push(`${honors} honor${honors === 1 ? '' : 's'}`);
+  let bonusLabel = `${bonuses.length} ${fourteen ? 'bonus' : 'money'}`;
+  if (breakdown.length) bonusLabel += ` (${breakdown.join(', ')})`;
+  parts.push(bonusLabel);
   if (unresolved) parts.push(`${unresolved} awaiting identification`);
   $('hand-counts').textContent = parts.join(' · ');
-  $('hand-message').textContent = answer.message;
+  $('hand-message').textContent = answer.message || '';
   $('hand-inventory-label').hidden = !['Three Jin', 'Twenty flowers'].includes(answer.type);
   const s = answer.score;
   $('hand-score').textContent = s ? `Base ${s.base} + ${s.moneyPoints} for ${s.money} money tiles + ${s.jin} for Jin + ${s.sets} for matching bonus sets + ${s.kongs} for kongs + ${s.dealer} for dealer repeats. ×${s.multiplier}${answer.type === 'Twenty flowers' ? ' (house rate)' : ''} = ${s.perPlayer} points from each opponent. Total payout ${s.total} points.` : '';
 }
-for (const id of ['hand-jin', 'hand-source', 'hand-flowers', 'hand-three', 'hand-inventory'])
+for (const id of ['hand-rules', 'hand-jin', 'hand-source', 'hand-flowers', 'hand-three', 'hand-inventory'])
   $(id).addEventListener('change', renderHand);
 for (const id of ['hand-groups', 'hand-repeats']) $(id).addEventListener('input', renderHand);
 
