@@ -95,13 +95,22 @@ def parse_layout(boxes):
 
     # Both views show the same inventory. Take maximum multiplicity per code.
     # Even the tile at a cropped edge must be legible somewhere in the image.
-    joined = Counter(rack) | Counter(t for _, group in groups for t in group)
+    breakdown = [tile for _, group in groups for tile in group]
+    joined = Counter(rack) | Counter(breakdown)
+    # Preserve repeated labels in their actual rack positions. A cropped rack
+    # has no visible position for missing copies, so append them in diagram order.
+    ordered = rack.copy()
+    missing = joined - Counter(rack)
+    for tile in breakdown:
+        if missing[tile]:
+            ordered.append(tile)
+            missing[tile] -= 1
     inventory = Counter({t: n for t, n in joined.items() if t[1] in ('mpsz' if len(groups) == 5 else 'mps')})
     complete = (len(groups) in (5, 6) and sum(kind == 'pair' for kind, _ in groups) == 1
                 and all(n <= 4 for n in inventory.values()) and _fits_groups(inventory, groups))
     uncertain = any(w[4] < MIN_SCORE for row in rack_rows for w in row) or any(
         w[4] < MIN_SCORE for w in cell_words)
-    return {'layout': 'diagram', 'tiles': list(joined.elements()), 'review': uncertain or not complete,
+    return {'layout': 'diagram', 'tiles': ordered, 'review': uncertain or not complete,
             'source': 'Printed hand and set diagram'}
 
 
@@ -200,3 +209,52 @@ def read_screenshot(image):
                 and not (Counter(result['tiles']) - Counter(other['tiles']))):
             return other
     return result
+
+
+def rack_mark_readings(image, detections):
+    """Cross-check ranks on upright, pale-faced racks using repeated colored marks."""
+    import cv2
+    import numpy as np
+
+    if len(detections) < 14:
+        return {}
+    boxes = np.array([item['xyxy'] for item in detections])
+    heights = boxes[:, 3] - boxes[:, 1]
+    if np.ptp((boxes[:, 3] + boxes[:, 1]) / 2) > .45 * np.median(heights):
+        return {}
+    corrected = {}
+    for index, item in enumerate(detections):
+        tile = item['tile']
+        if tile[1:] not in ('p', 's'):
+            continue
+        crop = image.crop(tuple(round(n) for n in item['xyxy']))
+        w, h = crop.size
+        if w < 28 or not .45 < w/h < 1.05:
+            continue
+        hsv = cv2.cvtColor(np.array(crop), cv2.COLOR_RGB2HSV)
+        if np.mean((hsv[:, :, 1] < 65) & (hsv[:, :, 2] > 150)) < .52:
+            continue
+        readings = []
+        for saturation in (70, 105):
+            mask = ((hsv[:, :, 1] > saturation) & (hsv[:, :, 2] > 35)).astype('uint8')
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            marks = [c for c in contours if cv2.contourArea(c) > .005*w*h]
+            if not 2 <= len(marks) <= 9:
+                break
+            areas = [cv2.contourArea(c) for c in marks]
+            if min(areas) < .58*max(areas):
+                break
+            dots = bamboo = True
+            for c, area in zip(marks, areas):
+                x, y, cw, ch = cv2.boundingRect(c)
+                if min(x, y, w-x-cw, h-y-ch) < 2:
+                    dots = bamboo = False
+                    break
+                dots &= .79 < cw/ch < 1.25 and 4*np.pi*area/cv2.arcLength(c, True)**2 > .70
+                bamboo &= .15 < cw/ch < .52 and ch > .15*h
+            if not (dots or bamboo):
+                break
+            readings.append(str(len(marks)) + ('p' if dots else 's'))
+        if len(readings) == 2 and readings[0] == readings[1] and readings[0] != tile:
+            corrected[index] = readings[0]
+    return corrected

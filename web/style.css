@@ -65,3 +65,9 @@ h1 { font-size: 24px; }
   .hand-panel { grid-row: 2; }
   .workspace:has(.hand-panel:not([hidden])) :is(.result-panel, .results) { grid-row: 3; }
 }
+
+.hand-panel, #tile-editor { min-width: 0; }
+#hand-review { display: flex; gap: 6px; overflow-x: auto; padding: 4px 1px 10px; }
+#hand-review label { flex: 0 0 112px; min-width: 0; margin: 0; padding: 8px; border: 1px solid #ddd; border-radius: 5px; }
+#hand-review canvas { display: block; margin: 6px 0; }
+#hand-review select { width: 100%; }

@@ -68,7 +68,7 @@ test('a photo alone distinguishes certain wins, losses, and Jin-dependent outcom
   assert.equal(evaluate(hand).status, 'Win');
   assert.equal(evaluate(tiles('1m 3m 5m 7m 9m 1p 3p 5p 7p 9p 1s 3s 5s 7s 9s 2s 2p')).status, 'Not Win');
   const conditional = evaluate([...hand.slice(0,-1), '7s']);
-  assert.equal(conditional.status, 'Depends on Jin');
+  assert.equal(conditional.status, 'Possible Win');
   assert.match(conditional.message, /9m, 2s, 7s/);
   assert.equal(evaluate(hand.slice(0,-1)).status, 'Insufficient Tiles');
   const shortWithKong = tiles('1m 1m 1m 1m 2m 2m 2m 1p 2p 3p 4p 5p 6p 7p 8p 9p 9s');
@@ -96,4 +96,42 @@ test('14-tile exceptional shapes require the exact closed inventory', () => {
   const orphans = tiles('1m 9m 1p 9p 1s 9s 1z 2z 3z 4z 5z 6z 7z 7z');
   assert.equal(evaluateFourteen(orphans).type, 'Thirteen orphans');
   assert.equal(evaluateFourteen([...orphans.slice(1), '2m']).status, 'Not Win');
+});
+
+test('14-tile printed and designated jokers fill runs, triplets, and pairs', () => {
+  const {evaluateFourteen} = require('../web/fuzhou.js');
+  const base = tiles('7m 8m 9m 1p 2p 3p 2s 2s 2s 5z 5z 5z 1z 1z');
+  for (const index of [0, 1, 2, 7, 10, 13]) {
+    const hand = base.slice();
+    hand[index] = 'J';
+    assert.equal(evaluateFourteen(hand).status, 'Win');
+    hand[index] = '7z';
+    assert.equal(evaluateFourteen(hand, [], {joker:'7z'}).status, 'Win');
+  }
+  const locked = base.slice();
+  locked[0] = 'J';
+  assert.equal(evaluateFourteen(locked, ['J 8m 9m']).status, 'Review tiles');
+  assert.equal(evaluateFourteen(base, ['7m 8m 9m'], {joker:'7m'}).status, 'Win');
+  assert.equal(evaluateFourteen([...base.slice(0,9), ...Array(5).fill('J')]).status, 'Review tiles');
+});
+
+test('14-tile joker special hands honor distinct pairs and terminal/honor requirements', () => {
+  const {evaluateFourteen} = require('../web/fuzhou.js');
+  assert.equal(evaluateFourteen(tiles('1m 1m 3m 3m 5m 5m 7m 7m 9m 9m 1z J 2z J')).type,'Seven distinct pairs');
+  const orphans = tiles('1m 9m 1p 9p 1s 9s 1z 2z 3z 4z 5z 6z J J');
+  assert.equal(evaluateFourteen(orphans).type,'Thirteen orphans');
+  orphans[0] = '5s';
+  assert.equal(evaluateFourteen(orphans).status,'Not Win');
+  assert.equal(evaluateFourteen(['J','J','J']).status,'Incomplete');
+  assert.equal(evaluateFourteen(['J','7z','7z'], [], {joker:'7z', threeInstant:true}).type,'Three jokers');
+});
+
+test('the pictured dot straight, bamboo run and pair, and character run win naturally', () => {
+  const rack = tiles('1p 2p 3p 4p 5p 6p 7p 8p 9p 2s 3s 4s 5s 5s 6m 7m 8m');
+  for (const groups of [[], ['6m 7m 8m']]) {
+    const answer = evaluate(rack, {groups});
+    assert.equal(answer.status, 'Win');
+    for (const set of ['1p 2p 3p','4p 5p 6p','7p 8p 9p','2s 3s 4s','6m 7m 8m','5s 5s'])
+      assert.ok(answer.message.includes(set));
+  }
 });
