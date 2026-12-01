@@ -60,6 +60,10 @@ def parse_layout(boxes):
         top, bottom = min(p[1] for p in box), max(p[1] for p in box)
         # Tiny printed labels sometimes acquire a dot between the rank and suit.
         raw = re.sub(r'(?<=[1-9])[. ](?=[mps])', '', raw.strip())
+        # RapidOCR 1.2.x commonly reads the small leading 1 as i and a
+        # lowercase s as 3 in the supplied printed hand diagrams.
+        raw = re.sub(r'^[iIl](?=[mps])', '1', raw)
+        raw = re.sub(r'^([1-9])3$', r'\1s', raw)
         label = raw.lower().rstrip(':')
         word = (x, (top + bottom) / 2, max(1, bottom - top), raw, confidence)
         if label in HEADINGS and confidence >= MIN_SCORE:
@@ -108,8 +112,11 @@ def parse_layout(boxes):
     inventory = Counter({t: n for t, n in joined.items() if t[1] in ('mpsz' if len(groups) == 5 else 'mps')})
     complete = (len(groups) in (5, 6) and sum(kind == 'pair' for kind, _ in groups) == 1
                 and all(n <= 4 for n in inventory.values()) and _fits_groups(inventory, groups))
-    uncertain = any(w[4] < MIN_SCORE for row in rack_rows for w in row) or any(
-        w[4] < MIN_SCORE for w in cell_words)
+    # RapidOCR 1.2.x scores printed diagram text lower than the previous
+    # package, so use a diagram-specific floor while retaining the stricter
+    # threshold for a standalone printed row.
+    uncertain = any(w[4] < 0.5 for row in rack_rows for w in row) or any(
+        w[4] < 0.5 for w in cell_words)
     return {'layout': 'diagram', 'tiles': ordered, 'review': uncertain or not complete,
             'source': 'Printed hand and set diagram'}
 
@@ -188,6 +195,13 @@ def _reader():
     return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
 
 
+def _read_ocr(image):
+    """Return OCR boxes in the numeric confidence format used by parse_layout."""
+    import numpy as np
+    boxes, _ = _reader()(np.asarray(image), use_cls=False)
+    return [(box, text, float(confidence)) for box, text, confidence in boxes or []]
+
+
 def read_screenshot(image):
     """Read notation locally. Ordinary photos continue through the object detector."""
     if min(image.size) < 60 or all(lo == hi for lo, hi in image.getextrema()):
@@ -195,15 +209,17 @@ def read_screenshot(image):
     diagram = _dot_diagram(image)
     if diagram:
         return diagram
-    scale = min(2, 1500 / max(image.size))
+    # Small printed labels benefit from more enlargement with RapidOCR 1.2.x.
+    scale = min(2.5, 1800 / max(image.size))
     resized = image.resize(tuple(max(1, round(n * scale)) for n in image.size), Image.Resampling.BICUBIC)
-    boxes, _ = _reader()(resized, use_cls=False)
+    # RapidOCR 1.2.x accepts an ndarray and returns confidence as text.
+    boxes = _read_ocr(resized)
     result = parse_layout(boxes or [])
     if result and result['layout'] == 'diagram' and result['review']:
         # Small antialiased characters can merge at one scale. Accept a second
         # reading only when its full diagram verifies and covers the first read.
         retry = image.resize(resized.size, Image.Resampling.LANCZOS)
-        boxes, _ = _reader()(retry, use_cls=False)
+        boxes = _read_ocr(retry)
         other = parse_layout(boxes or [])
         if (other and other['layout'] == 'diagram' and not other['review']
                 and not (Counter(result['tiles']) - Counter(other['tiles']))):
