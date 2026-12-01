@@ -91,7 +91,7 @@ def run(manifest, weights, confidence):
     return {'timestamp_utc': datetime.now(timezone.utc).isoformat(),
             'python': platform.python_version(), 'weights': str(weights),
             'weights_sha256': hashlib.sha256(weights.read_bytes()).hexdigest(),
-            'confidence_threshold': confidence, 'pipeline': 'web_app.analyze / YOLO / CPU / 640',
+            'confidence_threshold': confidence, 'pipeline': 'web_app.analyze / YOLO / multi-scale plus face refinement / CPU / 640',
             'manifest': manifest, 'summary': summaries,
             'pending_cases': [c['id'] for c in manifest['cases'] if c['status'] == 'pending'],
             'results': rows}

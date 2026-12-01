@@ -38,9 +38,13 @@ The server binds only to your computer's loopback address.
 
 The default detector also reads printed tile codes with local OCR. Install the packages in `requirements.txt` when upgrading. For screenshots with a rack and a labeled set diagram, the reader compares the number of copies of each tile across both views and checks that the cells fit that inventory. A clipped row can still be evaluated when the other view supplies the missing evidence. A partial or conflicting diagram opens **Review or correct the hand**. This editor is also available for ordinary photos with missed or duplicated detections.
 
+### 14-tile hand evaluation
+
+Automatic mode uses 14-tile rules for readings with up to 14 playing slots, including unidentified tiles. Larger readings and Fuzhou instant-win declarations use Fuzhou rules. Use the Hand rules selector to evaluate a partial Fuzhou hand or specify your table’s format. The 14-tile verdict uses four sets and a pair, seven distinct concealed pairs, or thirteen orphans. Winds and dragons can form a triplet, kong or pair. Flowers and seasons are bonuses. A declared kong counts as one set. The result describes the hand shape; table-specific minimum fan, yaku, and payments require a scoring ruleset. In circle-suit illustrations showing the same 14 tiles twice at different sizes, the reader can match the rack to the enlarged faces and count each tile once.
+
 ### Fuzhou hand evaluation
 
-Uploading a photo immediately checks the hand across legal Jin choices. When only certain choices win, the panel lists them. Select the actual Jin and the source of the final tile for scoring. Include every exposed set and bonus tile. Enter declared sets to lock their tiles together. Select the opening claim only when the photo includes the claimed indicator. YOLO contributes one label per detection. CLIP contributes one tile for the entire photo. Unknown labels and scores below 70% require manual identification.
+Uploading a photo immediately checks the hand across legal Jin choices. When only certain choices win, the panel lists them. Select the actual Jin and the source of the final tile for scoring. Include every exposed set and bonus tile. Enter declared sets to lock their tiles together. Select the opening claim only when the photo includes the claimed indicator. YOLO contributes one label per detection. CLIP contributes one tile for the entire photo. The win check uses the best recognized identity immediately. Scores below 70% remain flagged for optional correction. Unknown identities require identification.
 
 - An ordinary Hu needs five same-suit runs or triplets and a pair. A declared kong occupies one set and adds one physical tile to the usual 17. A Jin can fill a missing rank or complete a pair. Winds, dragons, flowers and seasons all go into the money tray. [Fuzhou rules](https://casualchinesemahjong.com/rules/fuzhou)
 - Each of three opponents pays the subtotal multiplied by the win type. Start with 3, add 1 per Jin and money tile, 1 per open kong, 2 per concealed kong and 2 per dealer repeat. Four identical honors, all four flowers, or all four seasons add 2 more per complete set. This profile applies the dealer-repeat adjustment equally to each payer.
@@ -71,8 +75,7 @@ The default runs directly through ONNX Runtime on CPU with two inference threads
 It loads one session and uses Pillow for image preparation and annotations, so
 ONNX inference does not import PyTorch, Ultralytics, or OpenCV at startup.
 
-The ONNX path adds a white border equal to 40% of the longest image dimension
-before inference, then maps detections back onto the original image. The optional
+The all-tile detector combines four image scales and rereads small detected faces in close-up. Each pass maps its boxes back to the original image. The circle-only CLI uses a single white border equal to 40% of the longest image dimension. The optional
 Core ML path uses 20%. The confidence threshold remains 0.4. Scores are model
 scores, not measured accuracy.
 

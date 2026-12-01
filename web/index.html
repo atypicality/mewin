@@ -4,7 +4,7 @@
 <body>
 <header><a class="brand" href="/">Mahjong tile reader</a><span class="local">Local app</span></header>
 <main>
-<div class="intro"><h1>Read your tiles.</h1><p>Upload a photo to identify your tiles and check for a Fuzhou win.</p></div>
+<div class="intro"><h1>Read your tiles.</h1><p>Upload a photo to identify your tiles and check for 14-tile and Fuzhou wins.</p></div>
 <div class="workspace">
 <aside class="panel upload-panel">
 <details id="upload-controls" open>
@@ -20,9 +20,12 @@
 </div><p id="status" role="status" aria-live="polite">Choose an image to get started.</p>
 </aside>
 <section class="panel hand-panel" id="hand-panel" aria-labelledby="hand-title" hidden>
-<h2 id="hand-title">Fuzhou hand</h2>
+<h2 id="hand-title">Hand evaluation</h2>
+<label for="hand-rules">Hand rules</label>
+<select id="hand-rules"><option value="auto">Automatic</option><option value="14">14-tile Mahjong</option><option value="17">Fuzhou · 17 playing tiles</option></select>
+<h3 id="active-rules"></h3>
 <div class="hand-verdict" role="status"><h3 id="hand-status"></h3><p id="hand-counts"></p><p id="hand-message"></p><p id="hand-score"></p></div>
-<p class="hint">Include your last tile, all declared sets and your money tiles. Leave the Jin indicator out unless you claimed it at the opening.</p>
+<div id="fuzhou-controls"><p class="hint">Include your last tile, all declared sets and your money tiles. Leave the Jin indicator out unless you claimed it at the opening.</p>
 <div class="hand-fields">
 <label>Which tile is Jin?<select id="hand-jin"><option value="">Choose a suited tile</option></select></label>
 <label>Where did the last tile come from?<select id="hand-source"><option value="">Choose a source</option><option value="draw">My draw (including replacement or dealer’s opening draw)</option><option value="discard">Another player’s discard</option><option value="opening">I claimed the revealed Jin at the opening</option></select></label>
@@ -31,12 +34,13 @@
 <label><input type="checkbox" id="hand-flowers"> I have at least 20 money tiles (flowers)</label>
 <label><input type="checkbox" id="hand-three"> I have three Jin</label>
 </div>
-<details><summary>Declared sets and dealer repeats</summary>
+</div>
+<details><summary>Declared sets</summary>
 <label for="hand-groups">Enter each declared set on a separate line using the tile codes shown above.</label>
 <textarea id="hand-groups" rows="3" placeholder="1m 2m 3m"></textarea>
 <p class="hint">Include all four tiles of a kong. Prefix a concealed kong with * (for example, *2p 2p 2p 2p).</p>
-<label for="hand-repeats">Dealer repeats (first deal = 0)</label>
-<input id="hand-repeats" type="number" min="0" max="999" value="0">
+<div id="dealer-controls"><label for="hand-repeats">Dealer repeats (first deal = 0)</label>
+<input id="hand-repeats" type="number" min="0" max="999" value="0"></div>
 </details>
 <p id="hand-reading" class="hint"></p>
 <div id="hand-review"></div>

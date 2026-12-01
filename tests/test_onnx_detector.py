@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 from mahjong import DEFAULT_WEIGHTS, detect, load_model, tile_code
-from onnx_detector import OnnxDetector, nms
+from onnx_detector import OnnxDetector, fuse_views, nms
 
 REAL_WEIGHTS = Path(os.environ.get('MEWIN_ONNX_WEIGHTS', DEFAULT_WEIGHTS)).expanduser()
 
@@ -40,6 +40,16 @@ class OnnxDetectionTests(unittest.TestCase):
         boxes = np.array([[0, 0, 100, 100], [1, 1, 101, 101], [200, 0, 300, 100]])
         self.assertEqual(nms(boxes, np.array([0.9, 0.8, 0.7])), [0, 2])
         self.assertEqual(nms(np.empty((0, 4)), np.empty(0)), [])
+
+    def test_scale_votes_correct_a_label_without_duplicating_neighboring_tiles(self):
+        def item(label, confidence, x):
+            return {'class_id': label, 'confidence': confidence, 'xyxy': [x, 0, x+20, 32]}
+        views = [[item(1, .91, 0), item(1, .88, 22)],
+                 [item(2, .84, 1), item(1, .81, 22)],
+                 [item(2, .83, 0), item(0, .53, 65)]]
+        result = fuse_views(views, .4)
+        self.assertEqual(sorted(d['class_id'] for d in result), [1, 2])
+        self.assertEqual(fuse_views(views, .95), [])
 
     def test_padding_coordinates_and_non_dot_rejection(self):
         # A 200px square gets an 80px border and is scaled from 360 to 640px.
