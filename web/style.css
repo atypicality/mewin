@@ -68,6 +68,20 @@ h1 { font-size: 24px; }
 
 .hand-panel, #tile-editor { min-width: 0; }
 #hand-review { display: flex; gap: 6px; overflow-x: auto; padding: 4px 1px 10px; }
-#hand-review label { flex: 0 0 112px; min-width: 0; margin: 0; padding: 8px; border: 1px solid #ddd; border-radius: 5px; }
+#hand-review .hand-tile { flex: 0 0 112px; min-width: 0; margin: 0; padding: 8px; border: 1px solid #ddd; border-radius: 5px; }
 #hand-review canvas { display: block; margin: 6px 0; }
 #hand-review select { width: 100%; }
+
+#hand-review label { margin: 0; }
+.hand-tile button { margin-top: 8px; padding: 4px 8px; cursor: pointer; }
+
+.bonus-tag { margin-left: 4px; font-size: 10px; color: #555; }
+
+.history-panel { grid-column: 1 / -1; padding: 18px; }
+.history-panel summary { cursor: pointer; }
+#history-list { max-height: 24rem; overflow-y: auto; }
+#history-list > div, #history-list button:first-child { display: flex; align-items: center; gap: 12px; }
+#history-list > div { margin: 8px 0; }
+#history-list button { background: white; border: 1px solid #ccc; border-radius: 4px; padding: 6px; cursor: pointer; }
+#history-list button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; }
+#history-list img { width: 68px; height: 42px; object-fit: contain; }

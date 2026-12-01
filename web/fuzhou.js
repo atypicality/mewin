@@ -82,13 +82,13 @@ const Fuzhou = (() => {
    * designates extra wildcards. Declared sets must be entered as natural tiles.
    * threeInstant enables the table's optional three-joker instant win.
    */
-  function evaluateFourteen(hand, groups = [], {joker = '', threeInstant = false} = {}) {
-    const playable = playableFourteen;
+  function evaluateFourteen(hand, groups = [], {joker = '', threeInstant = false, includeHonors = true} = {}) {
+    const playable = includeHonors ? playableFourteen : suits.concat(playableFourteen.includes(joker) && joker.endsWith('z') ? [joker] : []);
     if (joker && !playable.includes(joker)) return {status: 'Review tiles', message: 'Select a suited or honor tile as joker.'};
     const inventory = new Map();
     for (const tile of hand) {
       const n = (inventory.get(tile) || 0) + 1;
-      if ((!tiles.includes(tile) && tile !== 'J') || n > (playable.includes(tile) || tile === 'J' ? 4 : 1))
+      if ((!tiles.includes(tile) && tile !== 'J') || n > (playableFourteen.includes(tile) || tile === 'J' ? 4 : 1))
         return {status: 'Review tiles', message: 'Check the tile identities and repeated copies.'};
       inventory.set(tile, n);
     }
@@ -101,7 +101,7 @@ const Fuzhou = (() => {
     const counts = playable.map(t => t === joker ? 0 : locked.rest.get(t) || 0);
     const orphans = playable.filter(t => t.endsWith('z') || /^[19]/.test(t));
     let type;
-    if (!groups.length && counts.every((n, i) => !n || orphans.includes(playable[i]))
+    if (includeHonors && !groups.length && counts.every((n, i) => !n || orphans.includes(playable[i]))
         && orphans.filter(t => t !== joker && inventory.has(t)).length + wild >= 13)
       type = 'Thirteen orphans';
     else if (!groups.length && counts.every(n => n <= 2) && counts.filter(n => n === 1).length <= wild)

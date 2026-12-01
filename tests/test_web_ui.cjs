@@ -6,7 +6,9 @@ class Element {
   append(...items) { this.children.push(...items); }
   replaceChildren(...items) { this.children=items; }
   setAttribute() {}
+  focus() {}
   querySelector() { return new Element(); }
+  toDataURL() { return 'data:image/jpeg;base64,AA=='; }
   getContext() { return {drawImage(){}}; }
 }
 const ids=[...fs.readFileSync('web/index.html','utf8').matchAll(/id="([^"]+)"/g)].map(m=>m[1]);
@@ -14,9 +16,15 @@ const elements=Object.fromEntries(ids.map(id=>[id,new Element()]));
 elements.model.value='clip'; elements.confidence.value='40';
 const base={original_image:'data:image/jpeg;base64,',width:100,height:100,original_width:100,original_height:100,elapsed_ms:100};
 const clip={...base,model:'CLIP ViT-B/32',analysis_type:'classification',predictions:Array.from({length:42},(_,i)=>({tile:'1s',name:'1 bamboo',score:.02}))};
-const yolo={...base,model:'AR-Mahjong YOLOv8n',analysis_type:'detection',annotated_image:'data:image/jpeg;base64,',detections:[{tile:'4S',name:'Winter',confidence:.8606,xyxy:[0,0,80,80]}]};
+const yolo={...base,model:'AR-Mahjong YOLOv8n',analysis_type:'detection',annotated_image:'data:image/jpeg;base64,AQ==',detections:[{tile:'4S',name:'Winter',confidence:.8606,xyxy:[0,0,80,80]}]};
 const browserWindow = new Element();
-const context=vm.createContext({document:{getElementById:id=>{assert(elements[id],id);return elements[id];},createElement:()=>new Element()},window:browserWindow,Image:class{async decode(){}},Blob,URL,
+const saved = new Map();
+const localStorage = {
+  get length(){return saved.size;}, key(i){return Array.from(saved.keys())[i];},
+  getItem(key){return saved.get(key);}, setItem(key,value){saved.set(key,value);},
+  removeItem(key){saved.delete(key);}
+};
+const context=vm.createContext({localStorage,document:{getElementById:id=>{assert(elements[id],id);return elements[id];},createElement:()=>new Element()},window:browserWindow,Image:class{async decode(){}},Blob,URL,
  fetch:async url=>({ok:true,json:async()=>url==='/api/prepare'?base:url.includes('model=clip')?clip:yolo})});
 vm.runInContext(fs.readFileSync('web/fuzhou.js','utf8'),context);
 vm.runInContext(fs.readFileSync('web/app.js','utf8'),context);
@@ -51,7 +59,7 @@ assert.equal(readRecognition(clip).length,1);
  elements['hand-jin'].value='1p'; elements['hand-source'].value='discard';
  elements['hand-source'].events.change();
  assert.equal(elements['hand-status'].textContent,'Win · Discard win');
- const correction = elements['hand-review'].children[0].children.at(-1);
+ const correction = elements['hand-review'].children[0].children[0].children.at(-1);
  assert.equal(correction.value,'1m');
  correction.value='9s'; correction.onchange();
  assert.equal(elements['hand-status'].textContent,'Not Win');
@@ -84,15 +92,20 @@ assert.equal(readRecognition(clip).length,1);
  yolo.detections = withHonors.map(tile => ({tile,confidence:.95,xyxy:[0,0,80,80]}));
  await elements.file.events.change({target:{files:[{name:'hand.jpg',type:'image/jpeg',size:100}]}});
  assert.equal(elements['hand-status'].textContent,'Insufficient Tiles');
- assert.match(elements['hand-counts'].textContent,/17 tiles in the reading · 12 suited · 5 money/);
+ assert.match(elements['hand-counts'].textContent,/17 tiles in the reading · 12 suited · 5 excluded/);
  assert.match(elements['hand-counts'].textContent,/3 × Green dragon, 2 × East wind/);
- assert.match(elements['hand-message'].textContent,/5 more suited tiles/);
+ assert.match(elements['hand-message'].textContent,/2 more playing tiles/);
  const dots = '1p 1p 2p 2p 2p 3p 4p 5p 4p 5p 6p 9p 9p 9p'.split(' ');
  yolo.detections = dots.map(tile => ({tile,confidence:.95,xyxy:[0,0,80,80]}));
  await elements.file.events.change({target:{files:[{name:'dots.jpg',type:'image/jpeg',size:100}]}});
  assert.equal(elements['active-rules'].textContent,'14-tile Mahjong');
  assert.equal(elements['hand-status'].textContent,'Win · Four sets and a pair');
- const highConfidence = elements['hand-review'].children[1].children.at(-1);
+ elements['hand-codes'].value = dots.concat(['1z','6z','7z','1F','4S']).join(' ');
+ elements['apply-hand'].onclick();
+ assert.equal(elements['active-rules'].textContent,'14-tile Mahjong');
+ assert.equal(elements['hand-status'].textContent,'Win · Four sets and a pair');
+ assert.match(elements['hand-counts'].textContent,/14 suited · 5 excluded/);
+ const highConfidence = elements['hand-review'].children[1].children[0].children.at(-1);
  highConfidence.value='8s'; highConfidence.onchange();
  assert.equal(elements['hand-status'].textContent,'Not Win');
  assert.equal(elements['hand-codes'].value.split(' ')[1],'8s');
@@ -107,8 +120,8 @@ assert.equal(readRecognition(clip).length,1);
    ({tile,confidence:[0,1,2,5,10,11].includes(i) ? .5 : .95,xyxy:[0,0,80,80]}));
  await elements.file.events.change({target:{files:[{name:'partial.jpg',type:'image/jpeg',size:100}]}});
  assert.equal(elements['active-rules'].textContent,'14-tile Mahjong');
- assert.equal(elements['hand-status'].textContent,'Not Win');
- assert.match(elements['hand-counts'].textContent,/14 tiles in the reading · 10 suited · 4 honors · 0 bonus/);
+ assert.equal(elements['hand-status'].textContent,'Insufficient Tiles');
+ assert.match(elements['hand-counts'].textContent,/14 tiles in the reading · 10 suited · 4 excluded/);
  assert.match(elements['hand-reading'].textContent,/Model flagged 6 low-confidence/);
  assert(elements['fuzhou-controls'].hidden);
  assert.equal(elements['hand-review'].children.length,14);
@@ -116,6 +129,7 @@ assert.equal(readRecognition(clip).length,1);
  assert.equal(elements['fuzhou-controls'].hidden,false);
  elements['hand-rules'].value='auto'; elements['hand-rules'].events.change();
  assert.equal(elements['active-rules'].textContent,'14-tile Mahjong');
+ elements['hand-rules'].value='14-honors'; elements['hand-rules'].events.change();
  elements['hand-codes'].value = '7z 8m 9m 1p 2p 3p 2s 2s 2s 5z 5z 5z 1z 1z';
  elements['apply-hand'].onclick();
  assert.equal(elements['hand-status'].textContent,'Not Win');
@@ -156,7 +170,7 @@ assert.equal(readRecognition(clip).length,1);
    .map(([x,y,tile]) => ({tile,confidence:.91,xyxy:[x,y,x+40,y+58]}));
  await elements.analyze.onclick();
  assert.equal(elements['hand-codes'].value,'1p 2p 3p 4s 5s 6s');
- const third = elements['hand-review'].children[2].children.at(-1);
+ const third = elements['hand-review'].children[2].children[0].children.at(-1);
  assert.equal(third.value,'3p');
  third.value='9m'; third.onchange();
  assert.equal(elements['hand-codes'].value,'1p 2p 9m 4s 5s 6s');
@@ -167,5 +181,36 @@ assert.equal(readRecognition(clip).length,1);
  assert.equal(elements['hand-jin'].value,'');
  assert.equal(elements['hand-status'].textContent,'Win');
  assert.match(elements['hand-message'].textContent,/no Jin needed/);
+ const row = elements['hand-review'];
+ row.children[4].children[1].onclick();
+ assert.equal(row.children.length, 16);
+ assert.equal(elements['hand-status'].textContent,'Insufficient Tiles');
+ const remaining = naturalRack.filter((_, i) => i !== 4);
+ assert.equal(elements['hand-codes'].value, remaining.join(' '));
+ assert.equal(row.children[4].children[0].children.at(-1).value, '6p');
+ while (row.children.length) row.children[0].children[1].onclick();
+ assert.equal(elements['hand-codes'].value, '');
+ assert(elements['tile-editor'].hidden);
+ const totalSaved = saved.size;
+ elements['hand-codes'].value = '2p 3s 4m';
+ elements['apply-hand'].onclick();
+ assert.equal(saved.size,totalSaved+1);
+ const last = JSON.parse(Array.from(saved.values()).at(-1));
+ assert.deepEqual(last.tiles,['2p','3s','4m']);
+ const reopen = elements['history-list'].children.find(row => row.children[0].children[1].textContent.includes('3 tiles') &&
+   row.children[0].children[1].textContent.startsWith(last.name));
+ reopen.children[0].onclick();
+ assert.equal(elements['hand-codes'].value,'2p 3s 4m');
+ assert.equal(elements['preview-image'].src,last.image);
+ assert.equal(last.markedImage,yolo.annotated_image);
+ assert.equal(elements['annotated-tab'].disabled,false);
+ elements['annotated-tab'].onclick();
+ assert.equal(elements['preview-image'].src,yolo.annotated_image);
+ elements['original-tab'].onclick();
+ assert.equal(elements['preview-image'].src,last.image);
+ vm.runInContext('openSubmission',context)({...last,markedImage:undefined});
+ assert.equal(elements['annotated-tab'].disabled,true);
+ reopen.children[1].onclick();
+ assert(!saved.has(last.id));
  console.log('Automatic upload verdict, model switching, CLIP ranking, and YOLO rendering passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
