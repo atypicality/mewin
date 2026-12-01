@@ -41,6 +41,14 @@ class ScreenshotTests(unittest.TestCase):
         boxes += [box(i*90, 34, group) for i, group in enumerate(groups)]
         self.assertFalse(parse_layout(boxes)['review'])
 
+    def test_interleaved_duplicates_keep_rack_order(self):
+        rack = '2m 1m 3m 2m 1m 3m 1p 2p 3p 1s 2s 3s 7z 7z'
+        groups = ['1m2m3m', '1m2m3m', '1p2p3p', '1s2s3s', '7z7z']
+        boxes = [box(0, 5, rack)]
+        for i, group in enumerate(groups):
+            boxes += [box(i*90, 40, 'eye' if i == 4 else 'sequence'), box(i*90, 54, group)]
+        self.assertEqual(parse_layout(boxes)['tiles'], rack.split())
+
     def test_headline_alone_cannot_establish_a_win(self):
         self.assertIsNone(parse_layout([box(10, 5, 'This is a winning hand!')]))
 
@@ -57,3 +65,17 @@ class ScreenshotTests(unittest.TestCase):
         self.assertFalse(parse_layout(diagram)['review'])
         self.assertTrue(parse_layout([box(0, 5, '9m')] + diagram)['review'])
         self.assertTrue(parse_layout(diagram[:-1])['review'])
+
+    def test_rack_mark_counts_do_not_depend_on_winning_shape(self):
+        from PIL import ImageDraw
+        from screenshot_hand import rack_mark_readings
+        image = Image.new('RGB', (17*100, 150), 'ivory')
+        draw = ImageDraw.Draw(image)
+        detections = [{'tile': '1m', 'xyxy': (100*i, 0, 100*(i+1), 150)} for i in range(17)]
+        detections[0]['tile'] = '6p'
+        detections[1]['tile'] = '3s'
+        for x, y in [(10, 15), (38, 15), (66, 15), (10, 65), (38, 65), (66, 65), (38, 100)]:
+            draw.ellipse((x, y, x+21, y+21), fill='navy')
+        for x, y in [(110, 16), (160, 16), (135, 50), (110, 85), (160, 85)]:
+            draw.rounded_rectangle((x, y, x+12, y+45), 4, fill='green')
+        self.assertEqual(rack_mark_readings(image, detections), {0: '7p', 1: '5s'})

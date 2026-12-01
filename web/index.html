@@ -4,13 +4,13 @@
 <body>
 <header><a class="brand" href="/">Mahjong tile reader</a><span class="local">Local app</span></header>
 <main>
-<div class="intro"><h1>Read your tiles.</h1><p>Upload a photo to identify your tiles and check for 14-tile and Fuzhou wins.</p></div>
+<div class="intro"><h1>Read your tiles.</h1><p>Upload or paste a photo to identify your tiles and check for 14-tile and Fuzhou wins.</p></div>
 <div class="workspace">
 <aside class="panel upload-panel">
 <details id="upload-controls" open>
 <summary><strong>Photo upload</strong><span id="filename" class="filename">No image selected</span><span class="upload-toggle">Choose / change photo</span></summary>
 <div class="upload-body">
-<label class="dropzone" id="dropzone"><input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/heif,image/heic,.heif,.heic"><strong>Drop a photo here</strong><span>or <u>browse files</u></span><small>JPG, PNG, WebP, HEIF / HEIC · up to 50 MB</small></label>
+<label class="dropzone" id="dropzone"><input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/heif,image/heic,.heif,.heic"><strong>Drop a photo or paste with ⌘V / Ctrl+V</strong><span>or <u>browse files</u></span><small>JPG, PNG, WebP, HEIF / HEIC · up to 50 MB</small></label>
 <div class="upload-info"><p class="hint">Large photos resize automatically. Up to 80 MP.</p><div class="note"><strong>Supported tiles</strong><p>Characters, circles, bamboo, four winds, three dragons, flowers, and seasons. Jokers and red fives are not separate classes in this model. Check each prediction against the photo.</p></div><div class="privacy">YOLO and CLIP process photos on this computer. Gemini sends your chat and any attached photo to Google.</div></div>
 </div></details>
 <div class="toolbar">
@@ -22,12 +22,18 @@
 <section class="panel hand-panel" id="hand-panel" aria-labelledby="hand-title" hidden>
 <h2 id="hand-title">Hand evaluation</h2>
 <label for="hand-rules">Hand rules</label>
-<select id="hand-rules"><option value="auto">Automatic</option><option value="14">14-tile Mahjong</option><option value="17">Fuzhou · 17 playing tiles</option></select>
+<select id="hand-rules"><option id="auto-rules-option" value="auto" selected>Automatic</option><option value="14">14-tile Mahjong</option><option value="17">Fuzhou · 17 playing tiles</option></select>
 <h3 id="active-rules"></h3>
 <div class="hand-verdict" role="status"><h3 id="hand-status"></h3><p id="hand-counts"></p><p id="hand-message"></p><p id="hand-score"></p></div>
+<div id="fourteen-controls" hidden>
+<label for="fourteen-joker">14-tile joker</label>
+<select id="fourteen-joker"><option value="">No designated tile</option></select>
+<label><input type="checkbox" id="fourteen-three"> Three jokers win instantly</label>
+<p class="hint">Select the tile your table uses as wild. For a printed joker, enter J in the tile list. Jokers can complete concealed sets and pairs.</p>
+</div>
 <div id="fuzhou-controls"><p class="hint">Include your last tile, all declared sets and your money tiles. Leave the Jin indicator out unless you claimed it at the opening.</p>
 <div class="hand-fields">
-<label>Which tile is Jin?<select id="hand-jin"><option value="">Choose a suited tile</option></select></label>
+<label>Jin (optional for the win check)<select id="hand-jin"><option value="">Check automatically</option></select></label>
 <label>Where did the last tile come from?<select id="hand-source"><option value="">Choose a source</option><option value="draw">My draw (including replacement or dealer’s opening draw)</option><option value="discard">Another player’s discard</option><option value="opening">I claimed the revealed Jin at the opening</option></select></label>
 </div>
 <div class="hand-checks">
@@ -43,8 +49,8 @@
 <input id="hand-repeats" type="number" min="0" max="999" value="0"></div>
 </details>
 <p id="hand-reading" class="hint"></p>
-<div id="hand-review"></div>
-<details id="hand-editor"><summary>Review or correct the hand</summary>
+<section id="tile-editor" aria-labelledby="tile-editor-title"><h3 id="tile-editor-title">Edit individual tiles</h3><div id="hand-review"></div></section>
+<details id="hand-editor"><summary>Edit the full tile list</summary>
 <label for="hand-codes">Enter each physical tile once, including money tiles. Separate codes with spaces.</label>
 <textarea id="hand-codes" rows="2" spellcheck="false" placeholder="1m 2m 3m …"></textarea>
 <button type="button" id="apply-hand">Use these tiles</button>

@@ -54,8 +54,11 @@ def analyze(model, data, confidence):
     result.detections.sort(key=lambda item: (item['xyxy'][1], item['xyxy'][0]))
     annotated = io.BytesIO()
     result.annotated().save(annotated, format='JPEG', quality=90)
-    from screenshot_hand import read_screenshot
+    from screenshot_hand import read_screenshot, rack_mark_readings
     printed_hand = read_screenshot(normalized)
+    if not printed_hand:
+        for index, tile in rack_mark_readings(normalized, result.detections).items():
+            result.detections[index]['mark_reading'] = tile
     if printed_hand and printed_hand['layout'] == 'row' and len(printed_hand['tiles']) < len(result.detections):
         # A few printed labels may describe just one row of a multi-row photo.
         printed_hand = None

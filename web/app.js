@@ -27,7 +27,10 @@ async function selectFile(file) {
     setStatus('Choose a JPG, PNG, WebP, HEIF, or HEIC image up to 50 MB.', true); return;
   }
   resetChat();
+  $('hand-rules').value = 'auto';
   $('hand-jin').value = '';
+  $('fourteen-joker').value = '';
+  $('fourteen-three').checked = false;
   $('hand-source').value = '';
   $('hand-groups').value = '';
   $('hand-repeats').value = '0';
@@ -61,6 +64,15 @@ $('file').addEventListener('change', event => selectFile(event.target.files[0]))
 for (const type of ['dragenter', 'dragover']) $('dropzone').addEventListener(type, event => { event.preventDefault(); $('dropzone').classList.add('dragging'); });
 for (const type of ['dragleave', 'drop']) $('dropzone').addEventListener(type, event => { event.preventDefault(); $('dropzone').classList.remove('dragging'); });
 $('dropzone').addEventListener('drop', event => selectFile(event.dataTransfer.files[0]));
+window.addEventListener('paste', event => {
+  const clipboard = event.clipboardData;
+  if (busy || !clipboard) return;
+  const file = Array.from(clipboard.files || []).find(file => file.type.startsWith('image/'))
+    || Array.from(clipboard.items || []).find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile();
+  if (!file) return;
+  event.preventDefault();
+  return selectFile(file);
+});
 window.addEventListener('dragover', event => event.preventDefault());
 window.addEventListener('drop', event => event.preventDefault());
 $('model').addEventListener('change', () => {
@@ -81,6 +93,30 @@ $('confidence').addEventListener('input', () => {
 });
 $('original-tab').onclick = () => { if (originalUrl) showImage(false); };
 $('annotated-tab').onclick = () => { if (result) showImage(true); };
+// Follow the centers of neighboring tiles so a tilted rack stays one row.
+function photoOrder(detections) {
+  const boxes = detections.map(item => {
+    const [left, top, right, bottom] = item.xyxy;
+    return {item, x: (left + right) / 2, y: (top + bottom) / 2, height: bottom - top};
+  }).sort((a, b) => a.x - b.x || a.y - b.y);
+  const rows = [];
+  for (const box of boxes) {
+    let nearest;
+    let distance = Infinity;
+    for (const row of rows) {
+      const last = row[row.length - 1];
+      const gap = Math.abs(box.y - last.y);
+      if (gap <= .5 * Math.min(last.height, box.height) && gap < distance) {
+        nearest = row;
+        distance = gap;
+      }
+    }
+    if (nearest) nearest.push(box);
+    else rows.push([box]);
+  }
+  return rows.sort((a, b) => a[0].y - b[0].y).flatMap(row => row.map(box => box.item));
+}
+
 async function analyzePhoto() {
   if (!selectedFile || busy) return;
   busy = true;
@@ -92,6 +128,7 @@ async function analyzePhoto() {
     const response = await fetch(`/api/detect?model=${$('model').value}&confidence=${Number($('confidence').value) / 100}`, { method: 'POST', headers: { 'Content-Type': selectedFile.type }, body: selectedFile });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Detection failed. Please try again.');
+    if (data.detections) data.detections = photoOrder(data.detections);
     result = data;
     originalUrl = data.original_image;
     const isClip = data.analysis_type === 'classification';
@@ -117,13 +154,7 @@ async function analyzePhoto() {
     for (const [index, tile] of predictions.entries()) {
       const card = document.createElement('div'); card.className = 'tile-card';
       if (!isClip) {
-      const crop = document.createElement('canvas'); crop.className = 'tile-crop'; crop.width = 160; crop.height = 160;
-      crop.setAttribute('role', 'img'); crop.setAttribute('aria-label', `Photo crop for prediction ${index + 1}`);
-      const [x1, y1, x2, y2] = tile.xyxy;
-      const scale = Math.min(144 / (x2 - x1), 144 / (y2 - y1));
-      const width = (x2 - x1) * scale, height = (y2 - y1) * scale;
-      crop.getContext('2d').drawImage(sourceImage, x1, y1, x2 - x1, y2 - y1, (160 - width) / 2, (160 - height) / 2, width, height);
-      card.append(crop);
+        card.append(tileCrop(sourceImage, tile.xyxy, index));
       } else {
         const rank = document.createElement('span'); rank.className = 'rank'; rank.textContent = index + 1; card.append(rank);
       }
@@ -151,7 +182,7 @@ async function analyzePhoto() {
     const { annotated_image, original_image, ...report } = data;
     jsonUrl = URL.createObjectURL(new Blob([JSON.stringify({ image: selectedFile.name, ...report }, null, 2)], { type: 'application/json' }));
     $('download-json').href = jsonUrl;
-    loadHand(data);
+    loadHand(data, sourceImage);
     $('results').hidden = false; $('annotated-tab').disabled = isClip;
     showImage(!isClip); setStatus('Photo analyzed.');
   } catch (error) { result = null; setStatus(error.message || 'Could not connect. Check that the app is running.', true); }
@@ -173,25 +204,37 @@ function addTileOptions(select, codes) {
   for (const code of codes) {
     const option = document.createElement('option');
     option.value = code;
-    const name = bonusNames[code[1]]?.[Number(code[0]) - 1] || tileLabel({tile: code});
+    const name = code === 'J' ? 'Printed joker' : bonusNames[code[1]]?.[Number(code[0]) - 1] || tileLabel({tile: code});
     option.textContent = `${name} (${code})`;
     select.append(option);
   }
 }
 addTileOptions($('hand-jin'), Fuzhou.suits);
+addTileOptions($('fourteen-joker'), Fuzhou.playableFourteen);
 
 /** Map the displayed detector results or whole-image CLIP ranking to physical tiles. */
 function readRecognition(data) {
   const clip = data.analysis_type === 'classification';
   return (clip ? data.predictions.slice(0, 1) : data.detections).map(item => {
     const tile = /^0[mps]$/.test(item.tile) ? '5' + item.tile[1] : item.tile;
+    if (!clip && item.mark_reading) return {tile: item.mark_reading, counted: true};
     const confidence = clip ? item.score : item.confidence;
     return {tile, review: !Fuzhou.tiles.includes(tile) || !Number.isFinite(confidence)
       || confidence < Fuzhou.rules.confidence || confidence > 1};
   });
 }
 
-function loadHand(data) {
+function tileCrop(sourceImage, box, index) {
+  const crop = document.createElement('canvas'); crop.className = 'tile-crop'; crop.width = 160; crop.height = 160;
+  crop.setAttribute('role', 'img'); crop.setAttribute('aria-label', `Photo crop for prediction ${index + 1}`);
+  const [x1, y1, x2, y2] = box;
+  const scale = Math.min(144 / (x2 - x1), 144 / (y2 - y1));
+  const width = (x2 - x1) * scale, height = (y2 - y1) * scale;
+  crop.getContext('2d').drawImage(sourceImage, x1, y1, x2 - x1, y2 - y1, (160 - width) / 2, (160 - height) / 2, width, height);
+  return crop;
+}
+
+function loadHand(data, sourceImage) {
   const diagram = data.printed_hand;
   const predictions = diagram ? diagram.tiles.map(tile => ({tile})) : readRecognition(data);
   const diagramNeedsReview = Boolean(diagram?.review);
@@ -202,39 +245,46 @@ function loadHand(data) {
   $('hand-editor').open = diagramNeedsReview;
   handTiles = predictions.map(p => Fuzhou.tiles.includes(p.tile) ? p.tile : null);
   $('hand-codes').value = handTiles.map(tile => tile || '?').join(' ');
-  $('hand-review').replaceChildren();
   $('hand-inventory').checked = false;
-  for (const [i, prediction] of predictions.entries()) {
-    if (!prediction.review) continue;
+  renderTileEditors(predictions, diagram ? null : data.detections, sourceImage);
+  renderHand();
+  $('hand-panel').hidden = false;
+}
+
+function renderTileEditors(predictions = [], detections, sourceImage) {
+  $('hand-review').replaceChildren();
+  $('tile-editor').hidden = handTiles.length === 0;
+  for (const [i, tile] of handTiles.entries()) {
+    const prediction = predictions[i];
     const label = document.createElement('label');
-    label.textContent = `Tile ${i + 1} · model suggested ${prediction.tile}`;
+    label.textContent = prediction?.counted ? `Tile ${i + 1} · counted marks` : prediction?.review ? `Tile ${i + 1} · check ${prediction.tile}` : `Tile ${i + 1}`;
+    if (detections?.[i]) label.append(tileCrop(sourceImage, detections[i].xyxy, i));
     const select = document.createElement('select');
     const prompt = document.createElement('option');
     prompt.value = ''; prompt.textContent = 'Choose the tile shown';
     select.append(prompt);
-    addTileOptions(select, Fuzhou.tiles);
-    select.value = handTiles[i] || '';
+    addTileOptions(select, [...Fuzhou.tiles, 'J']);
+    select.value = tile || '';
     select.onchange = () => {
       handTiles[i] = select.value;
       $('hand-codes').value = handTiles.map(tile => tile || '?').join(' ');
+      $('hand-reading').textContent = 'Hand updated.';
       renderHand();
     };
     label.append(select);
     $('hand-review').append(label);
   }
-  renderHand();
-  $('hand-panel').hidden = false;
 }
 
 $('apply-hand').onclick = () => {
   const codes = $('hand-codes').value.trim().split(/[\s,]+/).filter(Boolean);
-  const invalid = codes.find(code => !Fuzhou.tiles.includes(code));
+  const invalid = codes.find(code => code !== 'J' && !Fuzhou.tiles.includes(code));
   if (invalid) {
-    $('hand-reading').textContent = `Check tile code “${invalid}”. Use 1–9m/p/s, 1–7z, or 1–4F/S.`;
+    $('hand-reading').textContent = `Check tile code “${invalid}”. Use 1–9m/p/s, 1–7z, 1–4F/S, or J.`;
     return;
   }
   handTiles = codes;
-  $('hand-review').replaceChildren();
+  renderTileEditors();
   $('hand-reading').textContent = `Confirmed tiles · ${codes.join(' ')}`;
   renderHand();
 };
@@ -244,7 +294,8 @@ function renderHand() {
   const suited = handTiles.filter(tile => Fuzhou.suits.includes(tile)).length;
   const honors = handTiles.filter(tile => tile?.endsWith('z')).length;
   const flowers = handTiles.filter(tile => /[FS]$/.test(tile)).length;
-  const unresolved = handTiles.length - suited - honors - flowers;
+  const printedJokers = handTiles.filter(tile => tile === 'J').length;
+  const unresolved = handTiles.length - suited - honors - flowers - printedJokers;
   // Unknown identities still occupy a physical slot. A bonus or the fourth
   // member of a declared kong does not occupy a 14-tile playing slot.
   const kongs = groups.filter(group => /^\*?([1-9][mps]|[1-7]z)(?:\s+\1){3}$/.test(group)).length;
@@ -252,12 +303,17 @@ function renderHand() {
   const special = $('hand-three').checked || $('hand-flowers').checked || flowers + honors >= Fuzhou.rules.flowerTarget
     || ($('hand-jin').value && handTiles.filter(t => t === $('hand-jin').value).length === 3);
   const fourteen = mode === '14' || (mode === 'auto' && !special && handTiles.length - flowers - kongs <= 14);
-  $('active-rules').textContent = fourteen ? '14-tile Mahjong' : 'Fuzhou · 17 playing tiles';
+  const rulesName = fourteen ? '14-tile Mahjong' : 'Fuzhou · 17 playing tiles';
+  $('active-rules').textContent = rulesName;
+  $('auto-rules-option').textContent = mode === 'auto' ? `Automatic · ${rulesName}` : 'Automatic';
+  $('fourteen-controls').hidden = !fourteen;
   $('fuzhou-controls').hidden = fourteen;
   $('dealer-controls').hidden = fourteen;
   let answer;
   if (fourteen) {
-    answer = Fuzhou.evaluateFourteen(handTiles, groups);
+    answer = Fuzhou.evaluateFourteen(handTiles, groups, {
+      joker: $('fourteen-joker').value, threeInstant: $('fourteen-three').checked
+    });
     if (unresolved) answer = {status: 'Review tiles', message: 'Confirm the flagged tiles below to check the 14-tile hand.'};
     if (answer.status === 'Incomplete') {
       answer = {status: 'Insufficient Tiles', message: answer.count < 14
@@ -281,6 +337,7 @@ function renderHand() {
   let bonusLabel = `${bonuses.length} ${fourteen ? 'bonus' : 'money'}`;
   if (breakdown.length) bonusLabel += ` (${breakdown.join(', ')})`;
   parts.push(bonusLabel);
+  if (printedJokers) parts.push(`${printedJokers} printed joker${printedJokers === 1 ? '' : 's'}`);
   if (unresolved) parts.push(`${unresolved} awaiting identification`);
   $('hand-counts').textContent = parts.join(' · ');
   $('hand-message').textContent = answer.message || '';
@@ -288,7 +345,7 @@ function renderHand() {
   const s = answer.score;
   $('hand-score').textContent = s ? `Base ${s.base} + ${s.moneyPoints} for ${s.money} money tiles + ${s.jin} for Jin + ${s.sets} for matching bonus sets + ${s.kongs} for kongs + ${s.dealer} for dealer repeats. ×${s.multiplier}${answer.type === 'Twenty flowers' ? ' (house rate)' : ''} = ${s.perPlayer} points from each opponent. Total payout ${s.total} points.` : '';
 }
-for (const id of ['hand-rules', 'hand-jin', 'hand-source', 'hand-flowers', 'hand-three', 'hand-inventory'])
+for (const id of ['hand-rules', 'fourteen-joker', 'fourteen-three', 'hand-jin', 'hand-source', 'hand-flowers', 'hand-three', 'hand-inventory'])
   $(id).addEventListener('change', renderHand);
 for (const id of ['hand-groups', 'hand-repeats']) $(id).addEventListener('input', renderHand);
 

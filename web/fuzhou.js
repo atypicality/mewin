@@ -14,7 +14,7 @@ const Fuzhou = (() => {
   const tiles = [...suits, ...money];
   // Anchor each group at the lowest remaining natural tile. A Jin can also fill
   // a rank BELOW that anchor (for example Jin–8–9).
-  function melds(counts, wild) {
+  function melds(counts, wild, sets) {
     const i = counts.findIndex(n => n > 0);
     if (i < 0) return wild % 3 === 0;
     function tryGroup(indices) {
@@ -24,7 +24,9 @@ const Fuzhou = (() => {
         if (rest[rank]) rest[rank]--;
         else if (--left < 0) return false;
       }
-      return melds(rest, left);
+      if (!melds(rest, left, sets)) return false;
+      if (sets) sets.unshift(indices.map(i => suits[i]).join(' '));
+      return true;
     }
     if (tryGroup([i, i, i])) return true;
     if (i >= suits.length) return false; // Honors can form triplets or pairs only.
@@ -36,7 +38,7 @@ const Fuzhou = (() => {
     return false;
   }
 
-  function shape(counts, wild) {
+  function shape(counts, wild, sets) {
     if (wild >= 2 && melds(counts, wild - 2)) return 'Golden Sparrow';
     for (let i = 0; i < counts.length; i++) {
       if (!counts[i]) continue;
@@ -44,7 +46,10 @@ const Fuzhou = (() => {
       if (2 - natural > wild) continue;
       const rest = counts.slice();
       rest[i] -= natural;
-      if (melds(rest, wild - (2 - natural))) return 'ordinary';
+      if (melds(rest, wild - (2 - natural), sets)) {
+        if (sets) sets.push([suits[i], suits[i]].join(' '));
+        return 'ordinary';
+      }
     }
     return null;
   }
@@ -72,28 +77,36 @@ const Fuzhou = (() => {
     return {rest, kongs, kongPoints};
   }
 
-  /** Check a conventional 14-tile shape, including declared melds. Payout depends on table rules. */
-  function evaluateFourteen(hand, groups = []) {
-    const playable = [...suits, ...codes('z', 7)];
+  const playableFourteen = [...suits, ...codes('z', 7)];
+  /** Check a 14-tile hand. J is a physical joker. An optional suited or honor code
+   * designates extra wildcards. Declared sets must be entered as natural tiles.
+   * threeInstant enables the table's optional three-joker instant win.
+   */
+  function evaluateFourteen(hand, groups = [], {joker = '', threeInstant = false} = {}) {
+    const playable = playableFourteen;
+    if (joker && !playable.includes(joker)) return {status: 'Review tiles', message: 'Select a suited or honor tile as joker.'};
     const inventory = new Map();
     for (const tile of hand) {
       const n = (inventory.get(tile) || 0) + 1;
-      if (!tiles.includes(tile) || n > (playable.includes(tile) ? 4 : 1))
+      if ((!tiles.includes(tile) && tile !== 'J') || n > (playable.includes(tile) || tile === 'J' ? 4 : 1))
         return {status: 'Review tiles', message: 'Check the tile identities and repeated copies.'};
       inventory.set(tile, n);
     }
     const locked = lockGroups(inventory, groups, playable, 4);
     if (locked.error) return {status: 'Review tiles', message: locked.error};
-    const count = hand.filter(tile => playable.includes(tile)).length - locked.kongs;
+    const wild = (locked.rest.get('J') || 0) + (locked.rest.get(joker) || 0);
+    const count = hand.filter(tile => playable.includes(tile) || tile === 'J').length - locked.kongs;
+    if (threeInstant && wild >= 3 && count <= 14) return {status: 'Win', type: 'Three jokers', count};
     if (count !== 14) return {status: 'Incomplete', count};
-    const counts = playable.map(t => locked.rest.get(t) || 0);
+    const counts = playable.map(t => t === joker ? 0 : locked.rest.get(t) || 0);
     const orphans = playable.filter(t => t.endsWith('z') || /^[19]/.test(t));
     let type;
-    if (!groups.length && orphans.every(t => inventory.has(t)) && orphans.some(t => inventory.get(t) === 2))
+    if (!groups.length && counts.every((n, i) => !n || orphans.includes(playable[i]))
+        && orphans.filter(t => t !== joker && inventory.has(t)).length + wild >= 13)
       type = 'Thirteen orphans';
-    else if (!groups.length && counts.filter(n => n === 2).length === 7)
+    else if (!groups.length && counts.every(n => n <= 2) && counts.filter(n => n === 1).length <= wild)
       type = 'Seven distinct pairs';
-    else if (shape(counts, 0)) type = 'Four sets and a pair';
+    else if (shape(counts, wild)) type = 'Four sets and a pair';
     return {status: type ? 'Win' : 'Not Win', type, count};
   }
 
@@ -126,35 +139,36 @@ const Fuzhou = (() => {
     const jins = inventory.get(jin) || 0;
     const instant = twentyFlowers || bonus >= rules.flowerTarget ? 'Twenty flowers'
       : threeJin || (jins === 3 && source !== 'opening') ? 'Three Jin' : null;
-    // The photo usually omits the indicator. Check every legal Jin identity so
-    // a natural win or an impossible hand gets a verdict without any input.
+    if (jin && !suits.includes(jin)) return pending('Select a suited Jin tile.');
+    const locked = lockGroups(inventory, groups, suits, 5, jin);
+    if (locked.error) return pending(locked.error);
+    const {rest, kongs, kongPoints} = locked;
+    const count = hand.length - bonus - kongs;
+    if (count > 17) return pending('Check for extra tiles or enter your declared kongs. ' + showAll);
     if (!jin && !instant) {
+      const sets = [];
+      if (count === 17 && source !== 'opening' && shape(suits.map(t => rest.get(t) || 0), 0, sets))
+        return {status: 'Win', message: 'Five sets and a pair, no Jin needed. ' + [...groups, ...sets].join(' · ')};
       const outcomes = suits.map(tile => ({
         tile, answer: evaluate(hand, {jin: tile, source, groups, repeats})
       }));
       const wins = outcomes.filter(({answer}) => answer.status === 'Win');
       const losses = outcomes.filter(({answer}) => answer.status === 'Not Win');
-      const declaredKongs = groups.filter(g => g.replace(/^\*/, '').trim().split(/\s+/).length === 4).length;
-      const short = hand.length - bonus - declaredKongs < 17;
+      const short = count < 17;
       if (wins.length && !losses.length && !short)
         return {status: 'Win', message: 'Select Jin and the last-tile source for the scoring breakdown.'};
       if (wins.length) {
         const candidates = wins.map(({tile}) => tile).join(', ');
-        return {status: short ? 'Insufficient Tiles' : 'Depends on Jin',
-          message: (short ? showAll + ' ' : '') + 'Winning Jin choices: ' + candidates + '. Select the actual Jin.'};
+        return {status: short ? 'Insufficient Tiles' : 'Possible Win',
+          message: (short ? showAll + ' ' : '') + 'This reading wins if the indicator is one of ' + candidates
+            + '. The photo alone does not establish which tile is Jin.'};
       }
       if (losses.length) return losses[0].answer;
       // Prefer a missing-tiles or declared-set diagnostic from a legal indicator.
       const absent = outcomes.find(({tile}) => !inventory.has(tile));
       return (absent || outcomes[0]).answer;
     }
-    if (jin && !suits.includes(jin)) return pending('Select a suited Jin tile.');
     if (jins > 3 && source !== 'opening') return pending('Exclude the revealed Jin indicator from the photo.');
-    const locked = lockGroups(inventory, groups, suits, 5, jin);
-    if (locked.error) return pending(locked.error);
-    const {rest, kongs, kongPoints} = locked;
-    const count = hand.length - bonus - kongs;
-    if (count > 17) return pending('Check for extra tiles or enter your declared kongs. ' + showAll);
     let type = instant;
     if (!type || source === 'opening') {
       if (!type && count !== 17) {
@@ -182,6 +196,6 @@ const Fuzhou = (() => {
     score.total = score.perPlayer * rules.payers;
     return {status: 'Win', type, score, message: ''};
   }
-  return {rules, suits, tiles, money, evaluate, evaluateFourteen};
+  return {rules, suits, tiles, money, playableFourteen, evaluate, evaluateFourteen};
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Fuzhou;
