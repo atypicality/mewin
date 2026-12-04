@@ -150,6 +150,10 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 .hand-fields, .hand-checks { gap: 10px 16px; margin: 10px 0; }
 .hand-fields > label { flex: 1 1 200px; min-width: 0; }
 .hand-fields select { width: 100%; }
+.jin-photo-controls { margin: 12px 0; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.jin-photo-controls input[type=file] { display: block; max-width: 100%; margin: 7px 0; font: inherit; font-size: 13px; }
+.jin-photo-controls .hint { margin: 5px 0 0; overflow-wrap: anywhere; }
+#jin-photo-status:empty { display: none; }
 .hand-panel details { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .hand-panel summary { font-weight: 650; }
 .hand-panel textarea { width: 100%; resize: vertical; }
