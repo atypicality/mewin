@@ -29,14 +29,13 @@ async function selectFile(file) {
   activeSubmission = null;
   resetChat();
   $('hand-rules').value = 'auto';
-  $('hand-jin').value = '';
+  handJin = '';
   resetJinPhoto();
   $('fourteen-joker').value = '';
   $('fourteen-three').checked = false;
-  $('hand-source').value = '';
   $('hand-groups').value = '';
   $('hand-repeats').value = '0';
-  for (const id of ['hand-flowers', 'hand-three', 'hand-inventory']) $(id).checked = false;
+  $('hand-inventory').checked = false;
   busy = true; selectedFile = null; result = null; originalUrl = null;
   $('file').disabled = true; $('analyze').disabled = true;
   $('hand-panel').hidden = true;
@@ -224,7 +223,7 @@ function addTileOptions(select, codes) {
     select.append(option);
   }
 }
-addTileOptions($('hand-jin'), Fuzhou.suits);
+let handJin = '';
 addTileOptions($('fourteen-joker'), Fuzhou.playableFourteen);
 
 // A revealed indicator is game context, not another physical tile in the hand.
@@ -247,7 +246,7 @@ async function detectJinPhoto(file) {
   const request = ++jinPhotoRequest;
   const status = $('jin-photo-status');
   // A replacement photo must not leave the previous Jin active by accident.
-  $('hand-jin').value = '';
+  handJin = '';
   renderHand();
   if ($('fuzhou-controls').hidden) { resetJinPhoto(); return; }
   status.textContent = 'Detecting the Jin indicator with YOLO…';
@@ -270,24 +269,24 @@ async function detectJinPhoto(file) {
     if (!response.ok) throw new Error(data.error || 'Could not detect Jin.');
     const detections = data.detections;
     if (!Array.isArray(detections) || detections.length !== 1)
-      throw new Error('Exactly one tile must be detected. Crop the photo to the revealed Jin and try again, or select Jin manually.');
+      throw new Error('Exactly one tile must be detected. Crop the photo to the revealed Jin and try again.');
     const detection = detections[0];
     if (!detection || typeof detection.tile !== 'string') throw new Error('No readable Jin tile. Try another photo.');
     const code = /^0[mps]$/.test(detection.tile) ? '5' + detection.tile[1] : detection.tile;
     if (!Fuzhou.suits.includes(code))
-      throw new Error('This ruleset accepts only suited Jin tiles. Check the indicator or select Jin manually.');
+      throw new Error('This ruleset accepts only suited Jin tiles. Check the indicator and retake the photo.');
     const name = tileLabel({tile: code});
     if (!hasModelConfidence(detection) || detection.confidence < Fuzhou.rules.confidence
         || (detection.mark_reading && detection.mark_reading !== code)) {
-      status.textContent = `Uncertain Jin: ${name} (${code}). ${confidenceLabel(detection)}. Confirm it using the Jin selector below or retake the photo.`;
+      status.textContent = `Uncertain Jin: ${name} (${code}). ${confidenceLabel(detection)}. Retake the indicator photo.`;
       return;
     }
-    $('hand-jin').value = code;
+    handJin = code;
     renderHand();
-    status.textContent = `Detected Jin: ${name} (${code}) · ${confidenceLabel(detection)}. Check the selection below and correct it if needed.`;
+    status.textContent = `Detected Jin: ${name} (${code}) · ${confidenceLabel(detection)}.`;
   } catch (error) {
     if (request === jinPhotoRequest)
-      status.textContent = error.message || 'Could not detect Jin. Select it manually or try again.';
+      status.textContent = error.message || 'Could not detect Jin. Try another indicator photo.';
   } finally {
     if (request === jinPhotoRequest) $('jin-photo').value = '';
   }
@@ -333,14 +332,19 @@ function loadHand(data, sourceImage) {
   $('hand-panel').hidden = false;
 }
 
+let handCrops = [];
 function renderTileEditors(predictions = [], detections, sourceImage) {
+  handCrops = [];
   $('hand-review').replaceChildren();
   $('tile-editor').hidden = handTiles.length === 0;
   for (const [i, tile] of handTiles.entries()) {
     const prediction = predictions[i];
     const label = document.createElement('label');
     label.textContent = prediction?.counted ? `Tile ${i + 1} · counted marks` : prediction?.review ? `Tile ${i + 1} · check ${prediction.tile}` : `Tile ${i + 1}`;
-    if (detections?.[i]) label.append(tileCrop(sourceImage, detections[i].xyxy, i));
+    if (detections?.[i]) {
+      handCrops[i] = tileCrop(sourceImage, detections[i].xyxy, i);
+      label.append(handCrops[i]);
+    }
     const select = document.createElement('select');
     const prompt = document.createElement('option');
     prompt.value = ''; prompt.textContent = 'Choose the tile shown';
@@ -396,6 +400,53 @@ $('apply-hand').onclick = () => {
   renderHand();
 };
 
+function renderWinningGroups(groups) {
+  const row = $('winning-groups');
+  row.replaceChildren();
+  $('winning-hand').hidden = !groups?.length;
+  if (!groups?.length) return;
+  const remaining = handTiles.slice();
+  for (const group of groups) {
+    const block = document.createElement('div');
+    block.className = 'winning-group';
+    const label = document.createElement('strong');
+    label.textContent = group.kind;
+    block.append(label);
+    for (const [position, natural] of group.tiles.entries()) {
+      const code = natural || handJin;
+      const index = remaining.indexOf(code);
+      remaining[index] = null;
+      const tile = document.createElement('span');
+      const crop = handCrops[index];
+      if (crop) {
+        const copy = document.createElement('canvas');
+        copy.width = crop.width;
+        copy.height = crop.height;
+        copy.getContext('2d').drawImage(crop, 0, 0);
+        tile.append(copy);
+      } else {
+        const glyph = document.createElement('b');
+        const suitStart = {m: 0x1f007, s: 0x1f010, p: 0x1f019};
+        glyph.textContent = String.fromCodePoint(suitStart[code[1]] + Number(code[0]) - 1);
+        glyph.setAttribute('aria-hidden', 'true');
+        tile.append(glyph);
+      }
+      const caption = document.createElement('small');
+      const name = tileLabel({tile: code});
+      caption.textContent = name;
+      if (!natural) {
+        const target = group.represented?.[position];
+        const role = target ? `represents ${tileLabel({tile: target})}`
+          : group.kind === 'Pair' ? 'forms a Jin pair' : 'forms an all-Jin pong';
+        caption.textContent = `${name} (Jin) · ${role}`;
+      }
+      tile.append(caption);
+      block.append(tile);
+    }
+    row.append(block);
+  }
+}
+
 function renderHand() {
   const groups = $('hand-groups').value.split(/\n/).map(s => s.trim()).filter(Boolean);
   const suited = handTiles.filter(tile => Fuzhou.suits.includes(tile)).length;
@@ -412,8 +463,8 @@ function renderHand() {
   const excluded = handTiles.filter(tile => Fuzhou.money.includes(tile)
     && !(tile.endsWith('z') && (includeHonors || tile === joker)));
 
-  const special = $('hand-three').checked || $('hand-flowers').checked || flowers + honors >= Fuzhou.rules.flowerTarget
-    || ($('hand-jin').value && handTiles.filter(t => t === $('hand-jin').value).length === 3);
+  const special = flowers + honors >= Fuzhou.rules.flowerTarget
+    || (handJin && handTiles.filter(t => t === handJin).length === 3);
   const fourteen = mode === '14' || includeHonors || (mode === 'auto' && !special && handTiles.length - excluded.length - kongs <= 14);
   const rulesName = fourteen ? '14-tile Mahjong' : 'Fuzhou · 17 playing tiles';
   $('active-rules').textContent = rulesName;
@@ -435,11 +486,11 @@ function renderHand() {
     }
   } else {
     answer = Fuzhou.evaluate(handTiles, {
-      jin: $('hand-jin').value, source: $('hand-source').value, groups,
-      threeJin: $('hand-three').checked, twentyFlowers: $('hand-flowers').checked,
+      jin: handJin, groups,
       repeats: Number($('hand-repeats').value), allShown: $('hand-inventory').checked
     });
   }
+  renderWinningGroups(answer.groups);
   $('hand-status').textContent = [answer.status, answer.type].filter(Boolean).join(' · ');
   $('hand-status').setAttribute('data-verdict', answer.status);
   const bonuses = fourteen ? excluded : handTiles.filter(tile => Fuzhou.money.includes(tile));
@@ -468,8 +519,8 @@ function renderHand() {
 }
 
 const historyPrefix = 'mewin.hand.v1.';
-const valueFields = ['hand-rules','fourteen-joker','hand-jin','hand-source','hand-groups','hand-repeats'];
-const checkedFields = ['fourteen-three','hand-flowers','hand-three','hand-inventory'];
+const valueFields = ['hand-rules','fourteen-joker','hand-groups','hand-repeats'];
+const checkedFields = ['fourteen-three','hand-inventory'];
 let activeSubmission = null;
 
 function startSubmission(name, image, markedImage, save = true) {
@@ -480,7 +531,7 @@ function startSubmission(name, image, markedImage, save = true) {
 
 function saveSubmission() {
   if (!activeSubmission) return;
-  const settings = {};
+  const settings = {'hand-jin': handJin};
   for (const id of valueFields) settings[id] = $(id).value;
   for (const id of checkedFields) settings[id] = Boolean($(id).checked);
   const entry = {...activeSubmission, tiles: handTiles.slice(), settings, verdict: $('hand-status').textContent};
@@ -512,6 +563,8 @@ function openSubmission(entry) {
   showImage(false);
   for (const id of valueFields) $(id).value = entry.settings[id] ?? '';
   for (const id of checkedFields) $(id).checked = Boolean(entry.settings[id]);
+  handJin = entry.settings['hand-jin'] || '';
+  if (handJin) $('jin-photo-status').textContent = `Saved Jin: ${handJin}`;
   handTiles = entry.tiles.slice();
   $('hand-codes').value = handTiles.map(tile => tile || '?').join(' ');
   $('hand-reading').textContent = 'Saved hand';
@@ -569,11 +622,8 @@ window.addEventListener('storage', event => {
     renderHistory();
   }
 });
-for (const id of ['hand-rules', 'fourteen-joker', 'fourteen-three', 'hand-jin', 'hand-source', 'hand-flowers', 'hand-three', 'hand-inventory'])
-  $(id).addEventListener('change', () => {
-    if (id === 'hand-jin') resetJinPhoto($('hand-jin').value ? 'Jin selected manually.' : 'Jin not specified.');
-    renderHand();
-  });
+for (const id of ['hand-rules', 'fourteen-joker', 'fourteen-three', 'hand-inventory'])
+  $(id).addEventListener('change', renderHand);
 for (const id of ['hand-groups', 'hand-repeats']) $(id).addEventListener('input', renderHand);
 
 let chatHistory = [], chatBusy = false;
