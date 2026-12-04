@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mahjong tile reader</title><link rel="stylesheet" href="/style.css?v=fuzhou-4"><script src="https://cdn.jsdelivr.net/npm/d3@7" defer></script><script src="/fuzhou.js?v=fuzhou-4" defer></script><script src="/app.js?v=fuzhou-4" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MEWIN</title><link rel="stylesheet" href="/style.css?v=mewin-1"><script src="https://cdn.jsdelivr.net/npm/d3@7" defer></script><script src="/fuzhou.js?v=fuzhou-4" defer></script><script src="/app.js?v=fuzhou-4" defer></script></head>
 <body>
-<header><a class="brand" href="/">Mahjong tile reader</a><span class="local">Local app</span></header>
+<header><a class="brand" href="/"><span class="wordmark">MEWIN</span></a></header>
 <main>
 <div class="intro"><h1>Read your tiles.</h1><p>Upload a hand, review the detected tiles, and check your winning combination.</p></div>
 <div class="workspace">
@@ -51,7 +51,7 @@
 <input id="hand-repeats" type="number" min="0" max="999" value="0"></div>
 </details>
 <p id="hand-reading" class="hint"></p>
-<section id="tile-editor" aria-labelledby="tile-editor-title"><h3 id="tile-editor-title">Review &amp; correct tiles</h3><div id="hand-review"></div></section>
+<details id="tile-editor"><summary>Review &amp; correct tiles</summary><div id="hand-review"></div></details>
 <details id="hand-editor"><summary>Edit the full tile list</summary>
 <label for="hand-codes">Enter each physical tile once, including money tiles. Separate codes with spaces.</label>
 <textarea id="hand-codes" rows="2" spellcheck="false" placeholder="1m 2m 3m …"></textarea>

@@ -85,8 +85,9 @@ h1 { font-size: 24px; }
 }
 body { line-height: 1.5; }
 header { height: 66px; padding: 0 max(24px, calc((100vw - 1440px) / 2 + 32px)); background: #123e32; border: 0; color: #fff; }
-.brand { font-size: 18px; font-weight: 750; letter-spacing: -.3px; }
-.brand::before { content: '麻'; display: inline-grid; place-items: center; width: 32px; height: 36px; margin-right: 10px; background: #f9f6e9; color: #17664f; border-radius: 6px; font-size: 20px; box-shadow: 0 2px 0 #b8cbbf; vertical-align: middle; }
+.brand { display: inline-flex; align-items: center; gap: 18px; }
+.wordmark { color: #fffdf5; font-size: 26px; font-weight: 800; line-height: 1; letter-spacing: .11em; }
+.brand-description { padding-left: 18px; border-left: 1px solid #638476; color: #e0eee6; font-size: 14px; font-weight: 500; }
 .local { color: #e0eee6; font-size: 12px; }
 main { max-width: 1440px; padding: 28px 32px 48px; }
 .intro { margin-bottom: 22px; }
@@ -158,7 +159,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 .hand-panel summary { font-weight: 650; }
 .hand-panel textarea { width: 100%; resize: vertical; }
 .hand-panel button { padding: 7px 12px; }
-#tile-editor-title { font-size: 16px; margin: 14px 0 8px; }
+#tile-editor[open] summary { margin-bottom: 8px; }
 #hand-reading { margin: 12px 0; overflow-wrap: anywhere; }
 #hand-review { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr)); gap: 8px; overflow: visible; padding: 2px 0; }
 #hand-review .hand-tile { border: 1px solid var(--line); border-radius: 9px; padding: 8px; background: white; }
@@ -208,7 +209,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 @media (max-width: 480px) {
   header { height: 56px; padding: 0 14px; }
   main { padding: 16px 12px 28px; }
-  .brand { font-size: 15px; }
+  .brand { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .wordmark { font-size: 21px; }
+  .brand-description { border: 0; padding: 0; font-size: 11px; line-height: 1.2; }
   .panel { border-radius: 11px; }
   .hand-panel, .results { padding: 14px; }
   .model-control, #detector-controls { flex: 1 1 100%; width: 100%; min-width: 0; }
