@@ -279,6 +279,9 @@ function renderTileEditors(predictions = [], detections, sourceImage) {
     select.value = tile || '';
     select.onchange = () => {
       handTiles[i] = select.value;
+      card.setAttribute('data-review', String(!select.value));
+      if (prediction) { prediction.tile = select.value; prediction.review = !select.value; prediction.counted = false; }
+      if (label.firstChild?.nodeType === 3) label.firstChild.textContent = `Tile ${i + 1}${select.value ? '' : ' · check tile'}`;
       $('hand-codes').value = handTiles.map(tile => tile || '?').join(' ');
       $('hand-reading').textContent = 'Hand updated.';
       renderHand();
@@ -286,6 +289,7 @@ function renderTileEditors(predictions = [], detections, sourceImage) {
     label.append(select);
     const card = document.createElement('div');
     card.className = 'hand-tile';
+    card.setAttribute('data-review', String(Boolean(prediction?.review || !tile)));
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = 'Remove';
@@ -366,6 +370,7 @@ function renderHand() {
     });
   }
   $('hand-status').textContent = [answer.status, answer.type].filter(Boolean).join(' · ');
+  $('hand-status').setAttribute('data-verdict', answer.status);
   const bonuses = fourteen ? excluded : handTiles.filter(tile => Fuzhou.money.includes(tile));
   const bonusTiles = new Set(bonuses);
   Array.from($('hand-review').children).forEach((card, index) => {

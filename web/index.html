@@ -4,7 +4,7 @@
 <body>
 <header><a class="brand" href="/">Mahjong tile reader</a><span class="local">Local app</span></header>
 <main>
-<div class="intro"><h1>Read your tiles.</h1><p>Upload or paste a photo to identify your tiles and check for 14-tile and Fuzhou wins.</p></div>
+<div class="intro"><h1>Read your tiles.</h1><p>Upload a hand, review the detected tiles, and check your winning combination.</p></div>
 <div class="workspace">
 <aside class="panel upload-panel">
 <details id="upload-controls" open>
@@ -19,6 +19,9 @@
 <button id="analyze" class="primary" disabled>Identify tiles</button>
 </div><p id="status" role="status" aria-live="polite">Choose an image to get started.</p>
 </aside>
+<section class="panel result-panel"><div class="result-heading"><div class="section-heading"><h2>Photo preview</h2></div><div class="tabs" aria-label="Image view"><button id="original-tab" aria-pressed="true">Original</button><button id="annotated-tab" aria-pressed="false" disabled>Marked</button></div></div>
+<div class="preview" id="preview"><div id="empty"><h3>No photo selected</h3><p>Choose an image to get started.</p></div><img id="preview-image" alt="Uploaded Mahjong image" hidden></div>
+</section>
 <section class="panel hand-panel" id="hand-panel" aria-labelledby="hand-title" hidden>
 <h2 id="hand-title">Hand evaluation</h2>
 <label for="hand-rules">Hand rules</label>
@@ -49,7 +52,7 @@
 <input id="hand-repeats" type="number" min="0" max="999" value="0"></div>
 </details>
 <p id="hand-reading" class="hint"></p>
-<section id="tile-editor" aria-labelledby="tile-editor-title"><h3 id="tile-editor-title">Edit individual tiles</h3><div id="hand-review"></div></section>
+<section id="tile-editor" aria-labelledby="tile-editor-title"><h3 id="tile-editor-title">Review &amp; correct tiles</h3><div id="hand-review"></div></section>
 <details id="hand-editor"><summary>Edit the full tile list</summary>
 <label for="hand-codes">Enter each physical tile once, including money tiles. Separate codes with spaces.</label>
 <textarea id="hand-codes" rows="2" spellcheck="false" placeholder="1m 2m 3m …"></textarea>
@@ -57,9 +60,6 @@
 </details>
 <label id="hand-inventory-label" hidden><input id="hand-inventory" type="checkbox"> All my money tiles, Jin and declared kongs are shown</label>
 
-</section>
-<section class="panel result-panel"><div class="result-heading"><div class="section-heading"><h2>Photo</h2></div><div class="tabs" aria-label="Image view"><button id="original-tab" aria-pressed="true">Original</button><button id="annotated-tab" aria-pressed="false" disabled>Marked</button></div></div>
-<div class="preview" id="preview"><div id="empty"><h3>No photo selected</h3><p>Choose an image to get started.</p></div><img id="preview-image" alt="Uploaded Mahjong image" hidden></div>
 </section>
 <section class="panel results" id="results" hidden aria-live="polite">
 <div class="answer"><span class="eyebrow" id="result-model">MODEL RESULT</span><h2 id="result-title"></h2><p id="result-description"></p></div>
