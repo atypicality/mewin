@@ -194,3 +194,42 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 #history-list button { background: white; border: 1px solid #ccc; border-radius: 4px; padding: 6px; cursor: pointer; }
 #history-list button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; }
 #history-list img { width: 68px; height: 42px; object-fit: contain; }
+
+/* Mobile layout, including the optional Jin indicator photo. */
+@media (max-width: 960px) {
+  main { padding: 20px 18px 36px; }
+  .workspace, .workspace:has(#results[hidden]) { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .workspace .upload-panel, .workspace .hand-panel, .workspace .result-panel, .workspace .results,
+  .workspace:has(.hand-panel:not([hidden])) :is(.result-panel, .results),
+  .workspace:has(#results[hidden]) :is(.result-panel, .hand-panel),
+  .workspace:has(.hand-panel[hidden]) :is(.result-panel, .results) { grid-column: 1; grid-row: auto; }
+  .toolbar { flex-wrap: wrap; gap: 16px; }
+  .toolbar .primary { margin: 0; }
+  .upload-body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .preview { height: clamp(210px, 34vh, 350px); }
+  .jin-photo-controls { min-width: 0; }
+  .jin-photo-controls input[type=file] { width: 100%; min-width: 0; }
+}
+@media (max-width: 480px) {
+  header { height: 56px; padding: 0 14px; }
+  main { padding: 16px 12px 28px; }
+  .brand { font-size: 15px; }
+  .panel { border-radius: 11px; }
+  .hand-panel, .results { padding: 14px; }
+  .model-control, #detector-controls { flex: 1 1 100%; width: 100%; min-width: 0; }
+  .toolbar .primary { width: 100%; }
+  .hand-fields > label { flex-basis: 100%; }
+  #hand-rules, .hand-fields select { width: 100%; max-width: 100%; }
+  #model, .hand-panel select, .hand-panel textarea, .assistant-panel textarea,
+  #hand-review select, .jin-photo-controls input[type=file] { font-size: 16px; }
+  .jin-photo-controls { padding: 10px; }
+  .jin-photo-controls input[type=file] { min-height: 44px; }
+  .jin-photo-controls input[type=file]::file-selector-button { min-height: 44px; max-width: 100%; font: inherit; }
+  #hand-review { grid-template-columns: repeat(auto-fill, minmax(min(100%, 95px), 1fr)); }
+  .chat-actions { flex-wrap: wrap; }
+  .chat-actions button { width: 100%; }
+  .downloads { gap: 8px; }
+  #history-list > div, #history-list button:first-child { min-width: 0; }
+  .accuracy-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+  .charts { grid-template-columns: minmax(0, 1fr); }
+}
