@@ -30,6 +30,7 @@ async function selectFile(file) {
   resetChat();
   $('hand-rules').value = 'auto';
   $('hand-jin').value = '';
+  resetJinPhoto();
   $('fourteen-joker').value = '';
   $('fourteen-three').checked = false;
   $('hand-source').value = '';
@@ -77,6 +78,7 @@ window.addEventListener('paste', event => {
 window.addEventListener('dragover', event => event.preventDefault());
 window.addEventListener('drop', event => event.preventDefault());
 $('model').addEventListener('change', () => {
+  cancelPendingJinPhoto();
   const clip = $('model').value === 'clip';
   $('detector-controls').hidden = clip;
   $('model-help').textContent = clip
@@ -120,6 +122,7 @@ function photoOrder(detections) {
 
 async function analyzePhoto() {
   if (!selectedFile || busy) return;
+  cancelPendingJinPhoto();
   busy = true;
   for (const id of ['file', 'confidence', 'analyze', 'model']) $(id).disabled = true;
   $('analyze').textContent = 'Detecting…'; setStatus($('model').value === 'clip' ? 'Running CLIP… The first run also loads the model.' : 'Looking for tiles in your image…');
@@ -223,6 +226,73 @@ function addTileOptions(select, codes) {
 }
 addTileOptions($('hand-jin'), Fuzhou.suits);
 addTileOptions($('fourteen-joker'), Fuzhou.playableFourteen);
+
+// A revealed indicator is game context, not another physical tile in the hand.
+// Ignore a late result after a new upload, history navigation or manual correction.
+let jinPhotoRequest = 0;
+function resetJinPhoto(message = '') {
+  jinPhotoRequest++;
+  $('jin-photo').value = '';
+  $('jin-photo-status').textContent = message;
+}
+function cancelPendingJinPhoto() {
+  if ($('jin-photo').value || $('jin-photo-status').textContent.startsWith('Detecting')) resetJinPhoto();
+}
+async function detectJinPhoto(file) {
+  if (!file) return;
+  if (busy || $('hand-panel').hidden || $('fuzhou-controls').hidden) {
+    resetJinPhoto('Select a Fuzhou hand and finish the current analysis first.');
+    return;
+  }
+  const request = ++jinPhotoRequest;
+  const status = $('jin-photo-status');
+  // A replacement photo must not leave the previous Jin active by accident.
+  $('hand-jin').value = '';
+  renderHand();
+  if ($('fuzhou-controls').hidden) { resetJinPhoto(); return; }
+  status.textContent = 'Detecting the Jin indicator with YOLO…';
+  try {
+    const supported = /^image\/(jpeg|png|webp|heif|heic|heif-sequence|heic-sequence)$/.test(file.type)
+      || /\.(jpe?g|png|webp|heif|heic)$/i.test(file.name);
+    if (!supported || file.size > 50 * 1024 * 1024)
+      throw new Error('Choose a JPG, PNG, WebP, HEIF or HEIC image up to 50 MB.');
+    // Use a permissive detection threshold to catch uncertain or extra tiles.
+    // Automatic selection still requires the existing 70% review threshold.
+    const response = await fetch('/api/detect?model=yolo&confidence=0.25', {
+      method: 'POST', headers: {'Content-Type': file.type || 'application/octet-stream'}, body: file
+    });
+    const data = await response.json();
+    if (request !== jinPhotoRequest) return;
+    if ($('hand-panel').hidden || $('fuzhou-controls').hidden) {
+      resetJinPhoto();
+      return;
+    }
+    if (!response.ok) throw new Error(data.error || 'Could not detect Jin.');
+    const detections = data.detections;
+    if (!Array.isArray(detections) || detections.length !== 1)
+      throw new Error('Exactly one tile must be detected. Crop the photo to the revealed Jin and try again, or select Jin manually.');
+    const detection = detections[0];
+    if (!detection || typeof detection.tile !== 'string') throw new Error('No readable Jin tile. Try another photo.');
+    const code = /^0[mps]$/.test(detection.tile) ? '5' + detection.tile[1] : detection.tile;
+    if (!Fuzhou.suits.includes(code))
+      throw new Error('This ruleset accepts only suited Jin tiles. Check the indicator or select Jin manually.');
+    const name = tileLabel({tile: code});
+    if (!hasModelConfidence(detection) || detection.confidence < Fuzhou.rules.confidence
+        || (detection.mark_reading && detection.mark_reading !== code)) {
+      status.textContent = `Uncertain Jin: ${name} (${code}). ${confidenceLabel(detection)}. Confirm it using the Jin selector below or retake the photo.`;
+      return;
+    }
+    $('hand-jin').value = code;
+    renderHand();
+    status.textContent = `Detected Jin: ${name} (${code}) · ${confidenceLabel(detection)}. Check the selection below and correct it if needed.`;
+  } catch (error) {
+    if (request === jinPhotoRequest)
+      status.textContent = error.message || 'Could not detect Jin. Select it manually or try again.';
+  } finally {
+    if (request === jinPhotoRequest) $('jin-photo').value = '';
+  }
+}
+$('jin-photo').addEventListener('change', event => detectJinPhoto(event.target.files[0]));
 
 /** Map the displayed detector results or whole-image CLIP ranking to physical tiles. */
 function readRecognition(data) {
@@ -350,6 +420,7 @@ function renderHand() {
   $('auto-rules-option').textContent = mode === 'auto' ? `Automatic · ${rulesName}` : 'Automatic';
   $('fourteen-controls').hidden = !fourteen;
   $('fuzhou-controls').hidden = fourteen;
+  if (fourteen) cancelPendingJinPhoto();
   $('dealer-controls').hidden = fourteen;
   let answer;
   if (fourteen) {
@@ -424,6 +495,7 @@ function saveSubmission() {
 function openSubmission(entry) {
   if (busy) return;
   resetChat();
+  resetJinPhoto();
   selectedFile = null;
   const marked = typeof entry.markedImage === 'string' && entry.markedImage.startsWith('data:image/jpeg;base64,');
   result = marked ? {annotated_image: entry.markedImage} : null;
@@ -498,7 +570,10 @@ window.addEventListener('storage', event => {
   }
 });
 for (const id of ['hand-rules', 'fourteen-joker', 'fourteen-three', 'hand-jin', 'hand-source', 'hand-flowers', 'hand-three', 'hand-inventory'])
-  $(id).addEventListener('change', renderHand);
+  $(id).addEventListener('change', () => {
+    if (id === 'hand-jin') resetJinPhoto($('hand-jin').value ? 'Jin selected manually.' : 'Jin not specified.');
+    renderHand();
+  });
 for (const id of ['hand-groups', 'hand-repeats']) $(id).addEventListener('input', renderHand);
 
 let chatHistory = [], chatBusy = false;

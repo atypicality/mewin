@@ -35,8 +35,14 @@
 <p class="hint">Select the tile your table uses as wild. For a printed joker, enter J in the tile list. Jokers can complete concealed sets and pairs.</p>
 </div>
 <div id="fuzhou-controls"><p class="hint">Include your last tile, all declared sets and your money tiles. Leave the Jin indicator out unless you claimed it at the opening.</p>
+<div class="jin-photo-controls">
+<label for="jin-photo">Upload Jin indicator photo (optional)</label>
+<input id="jin-photo" type="file" accept="image/jpeg,image/png,image/webp,image/heif,image/heic,.heif,.heic" aria-describedby="jin-photo-help jin-photo-status">
+<p id="jin-photo-help" class="hint">Photograph only the revealed Jin tile. It will not be added to your hand.</p>
+<p id="jin-photo-status" class="hint" role="status" aria-live="polite"></p>
+</div>
 <div class="hand-fields">
-<label>Jin (optional for the win check)<select id="hand-jin"><option value="">Check automatically</option></select></label>
+<label>Jin (optional for the win check)<select id="hand-jin"><option value="">Unknown / check possible wins</option></select></label>
 <label>Where did the last tile come from?<select id="hand-source"><option value="">Choose a source</option><option value="draw">My draw (including replacement or dealer’s opening draw)</option><option value="discard">Another player’s discard</option><option value="opening">I claimed the revealed Jin at the opening</option></select></label>
 </div>
 <div class="hand-checks">
