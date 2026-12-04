@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mahjong tile reader</title><link rel="stylesheet" href="/style.css?v=fuzhou-1"><script src="https://cdn.jsdelivr.net/npm/d3@7" defer></script><script src="/fuzhou.js" defer></script><script src="/app.js?v=fuzhou-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mahjong tile reader</title><link rel="stylesheet" href="/style.css?v=fuzhou-4"><script src="https://cdn.jsdelivr.net/npm/d3@7" defer></script><script src="/fuzhou.js?v=fuzhou-4" defer></script><script src="/app.js?v=fuzhou-4" defer></script></head>
 <body>
 <header><a class="brand" href="/">Mahjong tile reader</a><span class="local">Local app</span></header>
 <main>
@@ -28,6 +28,7 @@
 <select id="hand-rules"><option id="auto-rules-option" value="auto" selected>Automatic</option><option value="14">14-tile Mahjong</option><option value="14-honors">14-tile Mahjong with playable honors</option><option value="17">Fuzhou · 17 playing tiles</option></select>
 <h3 id="active-rules"></h3>
 <div class="hand-verdict" role="status"><h3 id="hand-status"></h3><p id="hand-counts"></p><p id="hand-message"></p><p id="hand-score"></p></div>
+<section id="winning-hand" hidden><h3>5 sets + 1 pair</h3><div id="winning-groups"></div></section>
 <div id="fourteen-controls" hidden>
 <label for="fourteen-joker">14-tile joker</label>
 <select id="fourteen-joker"><option value="">No designated tile</option></select>
@@ -40,14 +41,6 @@
 <input id="jin-photo" type="file" accept="image/jpeg,image/png,image/webp,image/heif,image/heic,.heif,.heic" aria-describedby="jin-photo-help jin-photo-status">
 <p id="jin-photo-help" class="hint">Photograph only the revealed Jin tile. It will not be added to your hand.</p>
 <p id="jin-photo-status" class="hint" role="status" aria-live="polite"></p>
-</div>
-<div class="hand-fields">
-<label>Jin (optional for the win check)<select id="hand-jin"><option value="">Unknown / check possible wins</option></select></label>
-<label>Where did the last tile come from?<select id="hand-source"><option value="">Choose a source</option><option value="draw">My draw (including replacement or dealer’s opening draw)</option><option value="discard">Another player’s discard</option><option value="opening">I claimed the revealed Jin at the opening</option></select></label>
-</div>
-<div class="hand-checks">
-<label><input type="checkbox" id="hand-flowers"> I have at least 20 money tiles (flowers)</label>
-<label><input type="checkbox" id="hand-three"> I have three Jin</label>
 </div>
 </div>
 <details><summary>Declared sets</summary>

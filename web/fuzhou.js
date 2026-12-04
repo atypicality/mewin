@@ -16,16 +16,26 @@ const Fuzhou = (() => {
   // a rank BELOW that anchor (for example Jin–8–9).
   function melds(counts, wild, sets) {
     const i = counts.findIndex(n => n > 0);
-    if (i < 0) return wild % 3 === 0;
+    if (i < 0) {
+      if (wild % 3) return false;
+      for (let n = 0; sets && n < wild; n += 3) sets.push({kind: 'Pong', tiles: [null, null, null]});
+      return true;
+    }
     function tryGroup(indices) {
       const rest = counts.slice();
       let left = wild;
+      const group = [];
       for (const rank of indices) {
+        if (sets) group.push(rest[rank] ? suits[rank] : null);
         if (rest[rank]) rest[rank]--;
         else if (--left < 0) return false;
       }
       if (!melds(rest, left, sets)) return false;
-      if (sets) sets.unshift(indices.map(i => suits[i]).join(' '));
+      if (sets) sets.unshift({
+        kind: indices[0] === indices[1] ? 'Pong' : 'Chi',
+        tiles: group,
+        represented: indices.map(rank => suits[rank])
+      });
       return true;
     }
     if (tryGroup([i, i, i])) return true;
@@ -39,7 +49,10 @@ const Fuzhou = (() => {
   }
 
   function shape(counts, wild, sets) {
-    if (wild >= 2 && melds(counts, wild - 2)) return 'Golden Sparrow';
+    if (wild >= 2 && melds(counts, wild - 2, sets)) {
+      if (sets) sets.push({kind: 'Pair', tiles: [null, null]});
+      return 'Golden Sparrow';
+    }
     for (let i = 0; i < counts.length; i++) {
       if (!counts[i]) continue;
       const natural = Math.min(2, counts[i]);
@@ -47,7 +60,10 @@ const Fuzhou = (() => {
       const rest = counts.slice();
       rest[i] -= natural;
       if (melds(rest, wild - (2 - natural), sets)) {
-        if (sets) sets.push([suits[i], suits[i]].join(' '));
+        if (sets) sets.push({
+          kind: 'Pair', tiles: [suits[i], natural === 2 ? suits[i] : null],
+          represented: [suits[i], suits[i]]
+        });
         return 'ordinary';
       }
     }
@@ -56,6 +72,7 @@ const Fuzhou = (() => {
 
   function lockGroups(inventory, groups, playable, maxSets, jin) {
     const rest = new Map(inventory);
+    const declared = [];
     let kongPoints = 0, kongs = 0;
     if (groups.length > maxSets) return {error: 'Too many declared sets for this hand.'};
     for (const group of groups) {
@@ -72,9 +89,10 @@ const Fuzhou = (() => {
         if (!rest.get(t)) return {error: 'A declared set is missing tiles. Show all of your tiles.'};
         rest.set(t, rest.get(t) - 1);
       }
+      declared.push({kind: kong ? 'Kong' : same ? 'Pong' : 'Chi', tiles: set});
       if (kong) { kongs++; kongPoints += concealed ? rules.concealedKong : rules.openKong; }
     }
-    return {rest, kongs, kongPoints};
+    return {rest, kongs, kongPoints, declared};
   }
 
   const playableFourteen = [...suits, ...codes('z', 7)];
@@ -145,10 +163,10 @@ const Fuzhou = (() => {
     const {rest, kongs, kongPoints} = locked;
     const count = hand.length - bonus - kongs;
     if (count > 17) return pending('Check for extra tiles or enter your declared kongs. ' + showAll);
+    const sets = [];
     if (!jin && !instant) {
-      const sets = [];
       if (count === 17 && source !== 'opening' && shape(suits.map(t => rest.get(t) || 0), 0, sets))
-        return {status: 'Win', message: 'Five sets and a pair, no Jin needed. ' + [...groups, ...sets].join(' · ')};
+        return {status: 'Win', groups: locked.declared.concat(sets), message: 'Five sets and a pair, no Jin needed.'};
       const outcomes = suits.map(tile => ({
         tile, answer: evaluate(hand, {jin: tile, source, groups, repeats})
       }));
@@ -156,7 +174,7 @@ const Fuzhou = (() => {
       const losses = outcomes.filter(({answer}) => answer.status === 'Not Win');
       const short = count < 17;
       if (wins.length && !losses.length && !short)
-        return {status: 'Win', message: 'Select Jin and the last-tile source for the scoring breakdown.'};
+        return {status: 'Win', message: 'Complete hand.'};
       if (wins.length) {
         const candidates = wins.map(({tile}) => tile).join(', ');
         return {status: short ? 'Insufficient Tiles' : 'Possible Win',
@@ -170,23 +188,24 @@ const Fuzhou = (() => {
     }
     if (jins > 3 && source !== 'opening') return pending('Exclude the revealed Jin indicator from the photo.');
     let type = instant;
+    const complete = count === 17 && shape(suits.map(t => t === jin ? 0 : rest.get(t) || 0), jins, sets);
+    const winningGroups = complete ? locked.declared.concat(sets) : undefined;
     if (!type || source === 'opening') {
       if (!type && count !== 17) {
         const missing = 17 - count;
         return pending(`An ordinary Fuzhou win needs ${missing} more suited tile${missing === 1 ? '' : 's'}. ` + showAll);
       }
       if (source === 'opening' && (!jins || groups.length))
-        return pending('For an opening claim, include the revealed Jin and show the hand before any melds.');
-      const complete = count === 17 && shape(suits.map(t => t === jin ? 0 : rest.get(t) || 0), jins);
+        return pending('For an opening claim, include the revealed Jin and show the hand before declaring any sets.');
       if (complete && source === 'opening') type = 'Robbing the Gold';
       if (!type && !complete) return {status: 'Not Win', message: 'The tiles cannot form five sets and a pair.'};
       if (!type && !['draw', 'discard'].includes(source))
-        return {status: 'Win', message: 'Complete hand. Select where the last tile came from to calculate the payout.'};
+        return {status: 'Win', groups: winningGroups, message: 'Complete hand.'};
       if (!type) type = complete === 'Golden Sparrow' ? complete : source === 'draw' ? 'Self-draw' : 'Discard win';
     }
     if (instant && (!suits.includes(jin) || (!allShown && count < 17) ||
         (threeJin && jins < 3) || (twentyFlowers && bonus < rules.flowerTarget)))
-      return {status: 'Win', type, message: 'Instant win. ' + showAll + ' Confirm the full scoring inventory to price this win.'};
+      return {status: 'Win', type, groups: winningGroups, message: 'Instant win. ' + showAll + ' Confirm the full scoring inventory to price this win.'};
     const matchingSets = money.filter(t => t.endsWith('z') && inventory.get(t) === 4).length
       + ['F', 'S'].filter(s => codes(s, 4).every(t => inventory.has(t))).length;
     const score = {base: rules.base, money: bonus, moneyPoints: bonus * rules.moneyPoint,
@@ -194,7 +213,7 @@ const Fuzhou = (() => {
       dealer: repeats * rules.dealerRepeat, multiplier: rules.multipliers[type]};
     score.perPlayer = (score.base + score.moneyPoints + score.jin + score.sets + score.kongs + score.dealer) * score.multiplier;
     score.total = score.perPlayer * rules.payers;
-    return {status: 'Win', type, score, message: ''};
+    return {status: 'Win', type, score, groups: winningGroups, message: ''};
   }
   return {rules, suits, tiles, money, playableFourteen, evaluate, evaluateFourteen};
 })();

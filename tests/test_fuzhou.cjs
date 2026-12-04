@@ -35,6 +35,8 @@ test('Jin can represent the low rank of a sequence or form a golden pair', () =>
   assert.equal(check(wildRun, {source:'opening'}).score.total, 60);
   const sparrow = check(hand.map(t => t === '9m' ? '1p' : t));
   assert.equal(sparrow.type, 'Golden Sparrow');
+  assert.equal(sparrow.groups.length, 6);
+  assert.deepEqual(sparrow.groups.at(-1), {kind: 'Pair', tiles: [null, null]});
   assert.equal(sparrow.score.total, 60);
 });
 
@@ -132,6 +134,23 @@ test('the pictured dot straight, bamboo run and pair, and character run win natu
     const answer = evaluate(rack, {groups});
     assert.equal(answer.status, 'Win');
     for (const set of ['1p 2p 3p','4p 5p 6p','7p 8p 9p','2s 3s 4s','6m 7m 8m','5s 5s'])
-      assert.ok(answer.message.includes(set));
+      assert.ok(answer.groups.some(group => group.tiles.join(' ') === set));
+  }
+});
+
+test('each Jin is assigned its exact position in the selected winning group', () => {
+  const locked = ['4m 5m 6m', '7p 8p 9p', '2s 2s 2s', '3s 4s 5s'];
+  for (const [group, pair, kind, targets] of [
+    ['1p 2m 3m', '9m 9m', 'Chi', ['1m']],
+    ['1m 1p 3m', '9m 9m', 'Chi', ['2m']],
+    ['1m 2m 1p', '9m 9m', 'Chi', ['3m']],
+    ['1p 1p 9m', '1m 1m', 'Pong', ['9m', '9m']],
+    ['1p 8m 8m', '1m 1m', 'Pong', ['8m']],
+    ['1m 2m 3m', '1p 9m', 'Pair', ['9m']]
+  ]) {
+    const result = check(tiles([...locked, group, pair].join(' ')), {groups: locked});
+    const wildGroup = result.groups.find(g => g.tiles.includes(null));
+    assert.equal(wildGroup.kind, kind);
+    assert.deepEqual(wildGroup.represented.filter((_, i) => wildGroup.tiles[i] === null), targets);
   }
 });
